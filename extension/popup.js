@@ -1,0 +1,669 @@
+/* ================================================================
+   ZimpleTime — Chrome Extension
+   Timezone utils: native Intl API, zero deps, DST auto-handled
+   i18n: English (default) + 简体中文, custom pack import
+   Auto-detects user timezone on first run
+   ================================================================ */
+
+// ── City catalog ────────────────────────────────────────────────
+const CATALOG = [
+  { id:'beijing',    label:'Beijing',     country:'China',          tz:'Asia/Shanghai'        },
+  { id:'shanghai',   label:'Shanghai',    country:'China',          tz:'Asia/Shanghai'        },
+  { id:'tokyo',      label:'Tokyo',       country:'Japan',          tz:'Asia/Tokyo'           },
+  { id:'seoul',      label:'Seoul',       country:'South Korea',    tz:'Asia/Seoul'           },
+  { id:'singapore',  label:'Singapore',   country:'Singapore',      tz:'Asia/Singapore'       },
+  { id:'dubai',      label:'Dubai',       country:'UAE',            tz:'Asia/Dubai'           },
+  { id:'berlin',     label:'Berlin',      country:'Germany',        tz:'Europe/Berlin'        },
+  { id:'paris',      label:'Paris',       country:'France',         tz:'Europe/Paris'         },
+  { id:'london',     label:'London',      country:'United Kingdom', tz:'Europe/London'        },
+  { id:'moscow',     label:'Moscow',      country:'Russia',         tz:'Europe/Moscow'        },
+  { id:'newyork',    label:'New York',    country:'United States',  tz:'America/New_York'     },
+  { id:'losangeles', label:'Los Angeles', country:'United States',  tz:'America/Los_Angeles'  },
+  { id:'chicago',    label:'Chicago',     country:'United States',  tz:'America/Chicago'      },
+  { id:'saopaulo',   label:'São Paulo',   country:'Brazil',         tz:'America/Sao_Paulo'    },
+  { id:'sydney',     label:'Sydney',      country:'Australia',      tz:'Australia/Sydney'     },
+  { id:'auckland',   label:'Auckland',    country:'New Zealand',    tz:'Pacific/Auckland'     },
+  { id:'mumbai',     label:'Mumbai',      country:'India',          tz:'Asia/Kolkata'         },
+  { id:'capetown',   label:'Cape Town',   country:'South Africa',   tz:'Africa/Johannesburg'  },
+];
+
+const DEFAULT_CATS = {
+  sleep: [{ s:23, e:7  }],
+  work:  [{ s:9,  e:18 }],
+  rest:  [{ s:7,  e:9  }, { s:18, e:23 }],
+};
+
+const CAT_BAR  = { sleep:'#DCE9F5', work:'#F3E9D8', rest:'#DEEAE0', none:'#F4F3F0' };
+const CAT_ROW  = { sleep:'#EDF3F9', work:'#FAF4E8', rest:'#EDF4ED', none:'transparent' };
+const CAT_KEYS = ['sleep','work','rest'];
+
+// ── Language packs ──────────────────────────────────────────────
+const LANGS = {
+  en: {
+    meta: { code:'en', name:'English' },
+    dateLocale: 'en-US',
+    cities: {},    // English is the base — no overrides needed
+    countries: {},
+    ui: {
+      settingsBtn:      'Settings',
+      addCity:          '+ Add',
+      tableView:        'Table',
+      timelineView:     'Timeline',
+      primaryBadge:     'primary',
+      prevDay:          '−1d',
+      nextDay:          '+1d',
+      recommendTitle:   'Recommended ({city} work hours)',
+      sleepingLabel:    'partial',
+      allAwake:         '✓ All cities are awake — good time to connect',
+      isSleeping:       '· {city} ({time}) is off hours',
+      clearSel:         'Clear selection',
+      noWorkHours:      'No work hours defined',
+      noOverlap:        'No overlap during work hours',
+      legendSleep:      'Sleep',
+      legendWork:       'Work',
+      legendRest:       'Rest',
+      dst:              'DST',
+      settingsTitle:    'Custom time slots',
+      catSleep:         'Sleep',
+      catWork:          'Work',
+      catRest:          'Rest',
+      addRange:         '+ Add slot',
+      deleteRange:      'Delete',
+      rangeTo:          'to',
+      nextDayNote:      'next day',
+      done:             'Done',
+      close:            'Close',
+      langTitle:        'Language',
+      importPack:       'Import language pack (.json)',
+      downloadTpl:      'Download template',
+      importError:      'Invalid language pack (must have meta.code and ui fields)',
+      searchPlaceholder:'Search city or country',
+      noResult:         'No cities found',
+    }
+  },
+  'zh-CN': {
+    meta: { code:'zh-CN', name:'简体中文' },
+    dateLocale: 'zh-CN',
+    cities: {
+      beijing:'北京', shanghai:'上海', tokyo:'东京', seoul:'首尔',
+      singapore:'新加坡', dubai:'迪拜', berlin:'柏林', paris:'巴黎',
+      london:'伦敦', moscow:'莫斯科', newyork:'纽约', losangeles:'洛杉矶',
+      chicago:'芝加哥', saopaulo:'圣保罗', sydney:'悉尼', auckland:'奥克兰',
+      mumbai:'孟买', capetown:'开普敦',
+    },
+    countries: {
+      'China':'中国', 'Japan':'日本', 'South Korea':'韩国', 'Singapore':'新加坡',
+      'UAE':'阿联酋', 'Germany':'德国', 'France':'法国', 'United Kingdom':'英国',
+      'Russia':'俄罗斯', 'United States':'美国', 'Brazil':'巴西',
+      'Australia':'澳大利亚', 'New Zealand':'新西兰', 'India':'印度',
+      'South Africa':'南非',
+    },
+    ui: {
+      settingsBtn:      '设置',
+      addCity:          '+ 添加',
+      tableView:        '表格',
+      timelineView:     '时间轴',
+      primaryBadge:     '基准',
+      prevDay:          '−1天',
+      nextDay:          '+1天',
+      recommendTitle:   '推荐沟通时段（{city}工作时间）',
+      sleepingLabel:    '部分',
+      allAwake:         '✓ 所有城市均非睡眠时段，适合沟通',
+      isSleeping:       '· {city}（{time}）正在睡觉',
+      clearSel:         '清除选择',
+      noWorkHours:      '未设置工作时间段',
+      noOverlap:        '工作时间内无可用重叠时段',
+      legendSleep:      '睡觉',
+      legendWork:       '工作',
+      legendRest:       '休息',
+      dst:              '夏令时',
+      settingsTitle:    '自定义时间段',
+      catSleep:         '睡觉',
+      catWork:          '工作',
+      catRest:          '休息',
+      addRange:         '+ 添加时间段',
+      deleteRange:      '删除',
+      rangeTo:          '至',
+      nextDayNote:      '次日',
+      done:             '完成',
+      close:            '关闭',
+      langTitle:        '语言',
+      importPack:       '导入语言包 (.json)',
+      downloadTpl:      '下载模板',
+      importError:      '语言包格式错误（需包含 meta.code 和 ui 字段）',
+      searchPlaceholder:'搜索城市或国家',
+      noResult:         '未找到匹配城市',
+    }
+  }
+};
+
+// ── i18n helpers ────────────────────────────────────────────────
+function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }
+
+function save() {
+  localStorage.setItem('cities',      JSON.stringify(S.cities));
+  localStorage.setItem('cats',        JSON.stringify(S.cats));
+  localStorage.setItem('lang',        JSON.stringify(S.lang));
+  localStorage.setItem('customPacks', JSON.stringify(S.customPacks));
+}
+
+function getLang() {
+  if (LANGS[S.lang]) return LANGS[S.lang];
+  return S.customPacks.find(p => p.meta?.code === S.lang) ?? LANGS.en;
+}
+
+function t(key, vars = {}) {
+  let str = getLang().ui[key] ?? LANGS.en.ui[key] ?? key;
+  Object.entries(vars).forEach(([k, v]) => { str = str.replaceAll(`{${k}}`, v); });
+  return str;
+}
+
+/** Localized city display name */
+function cityLabel(city) {
+  return getLang().cities?.[city.id] ?? city.label;
+}
+
+/** Localized country display name */
+function countryLabel(country) {
+  return getLang().countries?.[country] ?? country;
+}
+
+function fmtDate(tz) {
+  const locale = getLang().dateLocale ?? 'en-US';
+  return new Date().toLocaleDateString(locale, {
+    timeZone:tz, year:'numeric', month:'long', day:'numeric', weekday:'short'
+  });
+}
+
+function validatePack(pack) {
+  if (!pack || typeof pack !== 'object') return false;
+  if (typeof pack.meta?.code !== 'string' || !pack.meta.code.trim()) return false;
+  if (typeof pack.meta?.name !== 'string' || !pack.meta.name.trim()) return false;
+  if (typeof pack.ui !== 'object' || Array.isArray(pack.ui)) return false;
+  // All ui values must be plain strings — no functions, no nested objects
+  if (!Object.values(pack.ui).every(v => typeof v === 'string')) return false;
+  // cities and countries maps, if present, must also be string→string only
+  if (pack.cities && !Object.values(pack.cities).every(v => typeof v === 'string')) return false;
+  if (pack.countries && !Object.values(pack.countries).every(v => typeof v === 'string')) return false;
+  // Must provide at least a few core ui keys so a broken pack doesn't silently blank the UI
+  const required = ['tableView','timelineView','done','close'];
+  if (!required.every(k => typeof pack.ui[k] === 'string')) return false;
+  return true;
+}
+
+
+function downloadLangTemplate() {
+  const tpl = {
+    meta: { code:'my-lang', name:'My Language', version:'1.0',
+            description:'ZimpleTime custom language pack — translate ui values; keep all keys as-is.' },
+    dateLocale: 'en-US',
+    cities: { ...LANGS['zh-CN'].cities },   // example — replace with your translations
+    countries: { ...LANGS['zh-CN'].countries },
+    ui: { ...LANGS.en.ui }
+  };
+  const blob = new Blob([JSON.stringify(tpl, null, 2)], { type:'application/json' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url; a.download = 'zimpletime-lang-template.json'; a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ── Auto-detect user timezone on first run ───────────────────────
+function detectInitialCities() {
+  const stored = load('cities');
+  if (stored && stored.length > 0) return stored;
+
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  // Try exact catalog match
+  const match = CATALOG.find(c => c.tz === tz);
+  if (match) return [{ ...match, primary:true }];
+
+  // Build generic entry from IANA zone string (e.g. "America/Denver" → "Denver")
+  const parts  = tz.split('/');
+  const city   = parts[parts.length - 1].replace(/_/g, ' ');
+  const region = parts.length > 1 ? parts[0].replace(/_/g, ' ') : '';
+  return [{
+    id: 'auto_' + tz.replace(/[^a-zA-Z0-9]/g, '_'),
+    label: city, country: region, tz, primary: true
+  }];
+}
+
+// ── State ───────────────────────────────────────────────────────
+const S = {
+  cities:      detectInitialCities(),
+  cats:        load('cats')        ?? structuredClone(DEFAULT_CATS),
+  lang:        load('lang')        ?? 'en',
+  customPacks: load('customPacks') ?? [],
+  view:    'table',
+  selH:    null,
+  showAdd: false,
+  q:       '',
+  showSet: false,
+};
+
+// ── Timezone utils ──────────────────────────────────────────────
+function midnightMs(tz) {
+  const now     = new Date();
+  const dateStr = now.toLocaleDateString('en-CA', { timeZone:tz });
+  const noon    = new Date(dateStr + 'T12:00:00Z');
+  const fh = new Intl.DateTimeFormat('en-US', { timeZone:tz, hour:'2-digit',   hour12:false });
+  const fm = new Intl.DateTimeFormat('en-US', { timeZone:tz, minute:'2-digit', hour12:false });
+  const lh = parseInt(fh.format(noon)) % 24;
+  const lm = parseInt(fm.format(noon));
+  return new Date(dateStr + 'T00:00:00Z').getTime() - (lh * 60 + lm - 720) * 60_000;
+}
+
+function localAt(utcMs, tz) {
+  const d = new Date(utcMs);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone:tz, year:'numeric', month:'2-digit', day:'2-digit',
+    hour:'2-digit', minute:'2-digit', hour12:false,
+  }).formatToParts(d);
+  const g = type => parts.find(p => p.type === type).value;
+  const h = parseInt(g('hour')) % 24;
+  return { h, m:g('minute'), d:+g('day'), mo:+g('month'), y:+g('year'),
+           hhmm:`${String(h).padStart(2,'0')}:${g('minute')}` };
+}
+
+function buildRows(cities, primary) {
+  const mn  = midnightMs(primary.tz);
+  const ref = {};
+  cities.forEach(c => { const x = localAt(mn, c.tz); ref[c.id] = Date.UTC(x.y, x.mo-1, x.d); });
+  const nowH = Math.max(0, Math.min(23, Math.floor((Date.now() - mn) / 3_600_000)));
+  const rows = Array.from({ length:24 }, (_, h) => {
+    const ms = mn + h * 3_600_000;
+    const ct = {}, dayOff = {};
+    cities.forEach(c => {
+      const info   = localAt(ms, c.tz);
+      ct[c.id]     = info;
+      dayOff[c.id] = Math.round((Date.UTC(info.y, info.mo-1, info.d) - ref[c.id]) / 86_400_000);
+    });
+    return { h, ms, ct, dayOff };
+  });
+  return { rows, nowH };
+}
+
+function getCat(hour, cats) {
+  for (const k of CAT_KEYS) {
+    if ((cats[k] || []).some(r => {
+      if (r.e === r.s) return false;
+      if (r.e > r.s)   return hour >= r.s && hour < r.e;
+      return hour >= r.s || hour < r.e;  // cross-midnight
+    })) return k;
+  }
+  return 'none';
+}
+
+function offsetStr(tz) {
+  const p = new Intl.DateTimeFormat('en', { timeZone:tz, timeZoneName:'shortOffset' })
+    .formatToParts(new Date()).find(p => p.type === 'timeZoneName');
+  return (p?.value ?? 'UTC').replace('GMT','UTC');
+}
+
+function isDST(tz) {
+  const yr  = new Date().getFullYear();
+  const off = m => {
+    const d   = new Date(Date.UTC(yr, m, 15, 12));
+    const fmt = new Intl.DateTimeFormat('en-US', { timeZone:tz, hour:'2-digit', minute:'2-digit', hour12:false });
+    const [hh, mm] = fmt.format(d).split(':').map(Number);
+    return (hh % 24) * 60 + mm - 720;
+  };
+  const jan = off(0), jul = off(6);
+  if (jan === jul) return false;
+  const now = new Date(); now.setUTCHours(12,0,0,0);
+  const fmt = new Intl.DateTimeFormat('en-US', { timeZone:tz, hour:'2-digit', minute:'2-digit', hour12:false });
+  const [hh, mm] = fmt.format(now).split(':').map(Number);
+  return (hh%24)*60+mm-720 !== Math.min(jan, jul);
+}
+
+function goodHours(rows, cities, cats) {
+  const others = cities.filter(c => !c.primary);
+  return rows.filter(r =>
+    getCat(r.h, cats) === 'work' &&
+    others.every(c => getCat(r.ct[c.id].h, cats) !== 'sleep')
+  ).map(r => r.h);
+}
+
+// ── Render ──────────────────────────────────────────────────────
+function render() {
+  const primary = S.cities.find(c => c.primary) ?? S.cities[0];
+  const { rows, nowH } = buildRows(S.cities, primary);
+  const others  = S.cities.filter(c => !c.primary);
+  const cats    = S.cats;
+  const now     = new Date();
+  const good    = goodHours(rows, S.cities, cats);
+  const goodSet = new Set(good);
+
+  // ── City strip ──
+  const stripH = S.cities.map(c => {
+    const tm = localAt(now.getTime(), c.tz);
+    return `<div class="cs-item${c.primary?' primary':''}">
+      <div class="cs-name">${cityLabel(c)}</div>
+      <div class="cs-time">${tm.hhmm}</div>
+      <div class="cs-country">${countryLabel(c.country)}</div>
+    </div>`;
+  }).join('');
+
+  // ── Pills ──
+  const pillsH = S.cities.map(c =>
+    `<button class="pill${c.primary?' primary':''}" data-a="set-primary" data-id="${c.id}">
+      ${cityLabel(c)}${!c.primary ? `<span class="px" data-a="remove" data-id="${c.id}">×</span>` : ''}
+    </button>`
+  ).join('') + `<button class="pill add" data-a="toggle-add">${t('addCity')}</button>`;
+
+  // ── Add-city panel ──
+  const q    = S.q.toLowerCase().trim();
+  const sugg = q
+    ? CATALOG.filter(c => {
+        const lbl  = cityLabel(c).toLowerCase();
+        const cty  = countryLabel(c.country).toLowerCase();
+        return (c.label.toLowerCase().includes(q) || c.country.toLowerCase().includes(q) ||
+                lbl.includes(q) || cty.includes(q)) &&
+               !S.cities.find(e => e.id === c.id);
+      }).slice(0,5)
+    : [];
+
+  const addH = S.showAdd ? `
+    <div class="add-panel">
+      <input class="sq" type="text" placeholder="${t('searchPlaceholder')}" value="${esc(S.q)}" data-a="city-q" />
+      <div class="sr">
+        ${sugg.map(c =>
+          `<button class="si" data-a="add-city"
+               data-id="${c.id}" data-label="${esc(c.label)}"
+               data-country="${esc(c.country)}" data-tz="${c.tz}">
+            <span>${cityLabel(c)}</span><span class="sc">${countryLabel(c.country)}</span>
+          </button>`
+        ).join('') || (q ? `<div class="se">${t('noResult')}</div>` : '')}
+      </div>
+    </div>` : '';
+
+  // ── Table view ──
+  const SEL_BG  = '#292524';
+  const SEL_CLR = 'color:#fff;';
+  const tableH = `
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr>
+          <th>${cityLabel(primary)}</th>
+          ${others.map(c=>`<th>${cityLabel(c)}</th>`).join('')}
+        </tr></thead>
+        <tbody>
+          ${rows.map(row => {
+            const isNw    = row.h === nowH;
+            const isSl    = row.h === S.selH;
+            const primCat = getCat(row.h, cats);
+            return `<tr class="tr${isSl?' sel':''}" data-a="sel-h" data-h="${row.h}">
+              <td class="td-p" style="background:${isSl?SEL_BG:CAT_ROW[primCat]};${isSl?SEL_CLR:''}">
+                ${isNw ? '<span class="dot"></span>' : ''}
+                ${String(row.h).padStart(2,'0')}:00${goodSet.has(row.h) ? '<span class="star">★</span>' : ''}
+              </td>
+              ${others.map(c => {
+                const tm  = row.ct[c.id];
+                const od  = row.dayOff[c.id];
+                const cat = getCat(tm.h, cats);
+                return `<td style="background:${isSl?SEL_BG:CAT_ROW[cat]};${isSl?SEL_CLR:''}">${tm.hhmm}${od?`<span class="dayoff">${od<0?t('prevDay'):t('nextDay')}</span>`:''}</td>`;
+              }).join('')}
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>`;
+
+  // ── Timeline view ──
+  const tlH = `
+    <div class="tl-wrap">
+      ${S.cities.map(c => {
+        const ct = localAt(now.getTime(), c.tz);
+        return `<div class="tl-row">
+          <div class="tl-meta">
+            <span class="tl-city">${cityLabel(c)}${c.primary?`<span class="tl-base">${t('primaryBadge')}</span>`:''}</span>
+            <span class="tl-ct">${ct.hhmm}</span>
+          </div>
+          <div class="tl-bar">
+            ${rows.map(row => {
+              const lh   = row.ct[c.id].h;
+              const cat  = getCat(lh, cats);
+              const isNw = row.h === nowH;
+              const isSl = row.h === S.selH;
+              return `<div class="tl-s${isSl?' sel':''}" style="background:${CAT_BAR[cat]}"
+                           data-a="sel-h" data-h="${row.h}" title="${row.ct[c.id].hhmm}">
+                ${isNw ? '<div class="tl-now"></div>' : ''}
+              </div>`;
+            }).join('')}
+          </div>
+        </div>`;
+      }).join('')}
+      <div class="tl-axis">
+        ${[0,3,6,9,12,15,18,21].map(h =>
+          `<span style="width:${(3/24*100).toFixed(2)}%">${String(h).padStart(2,'0')}</span>`
+        ).join('')}
+      </div>
+    </div>`;
+
+  // ── Meeting suggestion ──
+  let meetH;
+  if (S.selH !== null) {
+    const row    = rows[S.selH];
+    const asleep = others.filter(c => getCat(row.ct[c.id].h, cats) === 'sleep');
+    meetH = `<div class="meet">
+      <div class="meet-t">
+        ${cityLabel(primary)} ${String(S.selH).padStart(2,'0')}:00 →
+        ${others.map(c => `${cityLabel(c)} ${row.ct[c.id].hhmm}`).join(' · ')}
+      </div>
+      ${asleep.length === 0
+        ? `<div class="meet-ok">${t('allAwake')}</div>`
+        : asleep.map(c =>
+            `<div class="meet-warn">${t('isSleeping',{city:cityLabel(c),time:row.ct[c.id].hhmm})}</div>`
+          ).join('')
+      }
+      <button class="clr" data-a="clr-h">${t('clearSel')}</button>
+    </div>`;
+  } else {
+    const workHours = rows.filter(r => getCat(r.h, cats) === 'work').map(r => r.h);
+    meetH = `<div class="meet">
+      <div class="meet-t">${t('recommendTitle',{city:cityLabel(primary)})}</div>
+      <div class="meet-hours">
+        ${!workHours.length
+          ? `<span class="meet-na">${t('noWorkHours')}</span>`
+          : !good.length
+            ? `<span class="meet-na">${t('noOverlap')}</span>`
+            : workHours.map(h => {
+                if (goodSet.has(h)) {
+                  return `<button class="gh-btn" data-a="sel-h" data-h="${h}">${String(h).padStart(2,'0')}:00</button>`;
+                } else {
+                  const sleepers = others.filter(c => getCat(rows[h].ct[c.id].h, cats) === 'sleep');
+                  return `<button class="gh-btn gh-sleep" data-a="sel-h" data-h="${h}"
+                    title="${sleepers.map(c=>cityLabel(c)).join(', ')} off hours">
+                    ${String(h).padStart(2,'0')}:00 · ${t('sleepingLabel')}</button>`;
+                }
+              }).join('')
+        }
+      </div>
+    </div>`;
+  }
+
+  // ── Legend ──
+  const legH = `
+    <div class="leg">
+      ${[['#DCE9F5',t('legendSleep')],['#F3E9D8',t('legendWork')],['#DEEAE0',t('legendRest')]].map(([c,l])=>
+        `<span class="li"><span class="ld" style="background:${c}"></span>${l}</span>`
+      ).join('')}
+    </div>
+    <div class="dst">
+      ${S.cities.map(c=>`${cityLabel(c)}: ${offsetStr(c.tz)}${isDST(c.tz)?' '+t('dst'):''}`).join(' · ')}
+    </div>`;
+
+  // ── Settings panel ──
+  const catLabels = { sleep:t('catSleep'), work:t('catWork'), rest:t('catRest') };
+  const allLangs  = [...Object.values(LANGS), ...S.customPacks.filter(p=>p.meta?.code&&p.ui)];
+
+  const setH = S.showSet ? `
+    <div class="s-overlay">
+      <div class="s-panel">
+        <div class="s-head">
+          <span>${t('settingsTitle')}</span>
+          <button data-a="close-set">${t('close')}</button>
+        </div>
+        ${CAT_KEYS.map(key => `
+          <div class="s-cat">
+            <div class="s-cat-n">${catLabels[key]}</div>
+            ${(cats[key]||[]).map((r,i) =>
+              `<div class="s-range">
+                <input class="ri" type="number" min="0" max="23" value="${r.s}"
+                       data-a="range" data-cat="${key}" data-i="${i}" data-f="s">
+                <span>${t('rangeTo')}</span>
+                <input class="ri" type="number" min="0" max="23" value="${r.e}"
+                       data-a="range" data-cat="${key}" data-i="${i}" data-f="e">
+                ${r.e < r.s ? `<span class="mn">${t('nextDayNote')}</span>` : ''}
+                <button class="rdel" data-a="del-range" data-cat="${key}" data-i="${i}">${t('deleteRange')}</button>
+              </div>`
+            ).join('')}
+            <button class="radd" data-a="add-range" data-cat="${key}">${t('addRange')}</button>
+          </div>`
+        ).join('')}
+
+        <div class="s-divider"></div>
+
+        <div class="s-cat">
+          <div class="s-cat-n">${t('langTitle')}</div>
+          <div class="lang-options">
+            ${allLangs.map(lp =>
+              `<button class="lang-btn${S.lang===lp.meta.code?' on':''}"
+                  data-a="set-lang" data-lang="${lp.meta.code}">${lp.meta.name}</button>`
+            ).join('')}
+          </div>
+          <div class="lang-row">
+            <label class="lang-import-btn">
+              ↑ ${t('importPack')}
+              <input type="file" accept=".json" style="display:none" data-a="import-lang">
+            </label>
+            <button class="lang-tpl-btn" data-a="dl-tpl">${t('downloadTpl')}</button>
+          </div>
+        </div>
+
+        <button class="s-done" data-a="close-set">${t('done')}</button>
+      </div>
+    </div>` : '';
+
+  // ── Assemble ──
+  document.getElementById('root').innerHTML = `
+    ${setH}
+    <div class="hdr">
+      <div>
+        <div class="ttl">ZimpleTime</div>
+        <div class="datelbl">${fmtDate(primary.tz)}</div>
+      </div>
+      <button class="s-btn" data-a="open-set">⚙</button>
+    </div>
+    <div class="city-strip">${stripH}</div>
+    <div class="pills">${pillsH}</div>
+    ${addH}
+    <div class="vtog">
+      <button class="vt${S.view==='table'?' on':''}" data-a="set-view" data-v="table">${t('tableView')}</button>
+      <button class="vt${S.view==='timeline'?' on':''}" data-a="set-view" data-v="timeline">${t('timelineView')}</button>
+    </div>
+    <div class="main">${S.view==='table' ? tableH : tlH}</div>
+    ${meetH}
+    ${legH}`;
+
+  // Scroll: center selected / center now
+  if (S.view === 'table') {
+    const wrap  = document.querySelector('.tbl-wrap');
+    const allTr = wrap?.querySelectorAll('.tr');
+    if (wrap && allTr) {
+      const targetH = S.selH !== null ? S.selH : nowH;
+      if (targetH < allTr.length) {
+        const row = allTr[targetH];
+        wrap.scrollTop = Math.max(0, row.offsetTop - wrap.clientHeight / 2 + row.offsetHeight / 2);
+      }
+    }
+  }
+}
+
+// ── Helpers ─────────────────────────────────────────────────────
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── Events ──────────────────────────────────────────────────────
+document.addEventListener('click', e => {
+  if (e.target.classList.contains('s-overlay')) { S.showSet=false; save(); render(); return; }
+  const el = e.target.closest('[data-a]');
+  if (!el) return;
+  const a = el.dataset.a;
+
+  if (a==='set-primary') {
+    S.cities.forEach(c => c.primary = c.id===el.dataset.id);
+    S.selH=null; save(); render();
+  } else if (a==='remove') {
+    e.stopPropagation();
+    S.cities = S.cities.filter(c => c.id!==el.dataset.id);
+    if (!S.cities.some(c=>c.primary) && S.cities.length) S.cities[0].primary=true;
+    save(); render();
+  } else if (a==='toggle-add') {
+    S.showAdd=!S.showAdd; S.q=''; render();
+    if (S.showAdd) setTimeout(()=>document.querySelector('.sq')?.focus(), 0);
+  } else if (a==='add-city') {
+    const {id,label,country}=el.dataset;
+    if (!S.cities.find(c=>c.id===id))
+      S.cities.push({id,label,country,tz:el.dataset.tz,primary:false});
+    S.showAdd=false; S.q=''; save(); render();
+  } else if (a==='sel-h') {
+    const h=+el.dataset.h; S.selH=S.selH===h?null:h; render();
+  } else if (a==='clr-h') {
+    S.selH=null; render();
+  } else if (a==='set-view') {
+    S.view=el.dataset.v; S.selH=null; render();
+  } else if (a==='open-set') {
+    S.showSet=true; render();
+  } else if (a==='close-set') {
+    S.showSet=false; save(); render();
+  } else if (a==='add-range') {
+    S.cats[el.dataset.cat].push({s:9,e:10}); render();
+  } else if (a==='del-range') {
+    const {cat,i}=el.dataset;
+    S.cats[cat]=S.cats[cat].filter((_,idx)=>idx!==+i); render();
+  } else if (a==='set-lang') {
+    S.lang=el.dataset.lang; save(); render();
+  } else if (a==='dl-tpl') {
+    downloadLangTemplate();
+  }
+});
+
+document.addEventListener('input', e => {
+  const el=e.target, a=el.dataset.a;
+  if (a==='city-q') {
+    S.q=el.value; render();
+    const inp=document.querySelector('.sq');
+    if (inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length);}
+    return;
+  }
+  if (a==='range') {
+    const {cat,i,f}=el.dataset;
+    S.cats[cat][+i][f]=Math.max(0,Math.min(23,+el.value||0));
+  }
+  if (a==='import-lang') {
+    const file=el.files?.[0]; if(!file) return;
+    const reader=new FileReader();
+    reader.onload=ev=>{
+      try {
+        const pack=JSON.parse(ev.target.result);
+        if(!validatePack(pack)) throw new Error('invalid');
+        S.customPacks=S.customPacks.filter(p=>p.meta.code!==pack.meta.code);
+        S.customPacks.push(pack); S.lang=pack.meta.code;
+        save(); render();
+      } catch(err) {
+        const msg = err.message === 'invalid'
+          ? (LANGS[S.lang]?.ui?.importError ?? LANGS.en.ui.importError)
+          : (S.lang === 'zh-CN' ? '语言包 JSON 格式有误，请检查文件' : 'Language pack JSON is malformed — check the file');
+        alert(msg);
+      }
+    };
+    reader.readAsText(file);
+  }
+});
+
+// ── Init ────────────────────────────────────────────────────────
+render();
+setInterval(()=>{ if(!S.showSet&&!S.showAdd) render(); }, 30_000);
