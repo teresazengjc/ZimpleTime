@@ -37,6 +37,17 @@ const CAT_BAR  = { sleep:'#DCE9F5', work:'#F3E9D8', rest:'#DEEAE0', none:'#F4F3F
 const CAT_ROW  = { sleep:'#EDF3F9', work:'#FAF4E8', rest:'#EDF4ED', none:'transparent' };
 const CAT_KEYS = ['sleep','work','rest'];
 
+// ── Feedback ────────────────────────────────────────────────────
+// Feedback opens the ZimpleTime Tally form in a new tab, prefilled through URL
+// parameters. The extension itself sends nothing and needs no permissions.
+const FEEDBACK_FORM_URL = 'https://tally.so/r/8NoArk';
+// Tally hidden-field names (case-sensitive) → must match the form exactly
+const TALLY_FIELDS = { feature:'feature', type:'type', description:'description',
+                       version:'version', lang:'lang' };
+const FB_SECTIONS = ['fbSecClock','fbSecCities','fbSecTable','fbSecTimeline',
+                     'fbSecRecommend','fbSecSettings','fbSecLang','fbSecOther'];
+const FB_TYPES    = ['fbTypeBug','fbTypeIdea','fbTypeOther'];
+
 // ── Language packs ──────────────────────────────────────────────
 const LANGS = {
   en: {
@@ -79,6 +90,30 @@ const LANGS = {
       importError:      'Invalid language pack (must have meta.code and ui fields)',
       searchPlaceholder:'Search city or country',
       noResult:         'No cities found',
+      feedbackBtn:      'Help & feedback',
+      fbTitle:          'Send feedback',
+      fbSection:        'Which part is it about?',
+      fbType:           'Type',
+      fbTypeBug:        'Problem',
+      fbTypeIdea:       'Suggestion',
+      fbTypeOther:      'Other',
+      fbSecClock:       'Current times',
+      fbSecCities:      'Adding / removing cities',
+      fbSecTable:       'Table view',
+      fbSecTimeline:    'Timeline view',
+      fbSecRecommend:   'Recommended times',
+      fbSecSettings:    'Custom time slots',
+      fbSecLang:        'Language',
+      fbSecOther:       'Other',
+      fbDesc:           'Describe it',
+      fbPlaceholder:    'What happened, or what would you like to see?',
+      fbNeedSection:    'Pick a section first',
+      fbNeedText:       'Write at least one word',
+      fbSubmit:         'Continue to feedback form',
+      fbCopy:           'Copy text',
+      fbCopied:         'Copied',
+      fbPrivacy:        'Opens our feedback form (Tally) in a new tab with your text, the extension version and language filled in. Nothing is sent until you submit it there. Your text is part of the link, so it may appear in your browser history.',
+      fbThanks:         'Thanks! Finish and submit in the form that just opened. If it didn\'t open, copy your text and paste it into {url}.',
     }
   },
   'zh-CN': {
@@ -133,6 +168,30 @@ const LANGS = {
       importError:      '语言包格式错误（需包含 meta.code 和 ui 字段）',
       searchPlaceholder:'搜索城市或国家',
       noResult:         '未找到匹配城市',
+      feedbackBtn:      '帮助与反馈',
+      fbTitle:          '反馈',
+      fbSection:        '关于哪个部分？',
+      fbType:           '类型',
+      fbTypeBug:        '问题',
+      fbTypeIdea:       '建议',
+      fbTypeOther:      '其他',
+      fbSecClock:       '当前时间',
+      fbSecCities:      '添加 / 删除城市',
+      fbSecTable:       '表格视图',
+      fbSecTimeline:    '时间轴视图',
+      fbSecRecommend:   '推荐沟通时段',
+      fbSecSettings:    '自定义时间段',
+      fbSecLang:        '语言',
+      fbSecOther:       '其他',
+      fbDesc:           '具体描述',
+      fbPlaceholder:    '遇到了什么问题，或者希望增加什么？',
+      fbNeedSection:    '请先选择一个部分',
+      fbNeedText:       '请至少写一个词',
+      fbSubmit:         '前往反馈表单',
+      fbCopy:           '复制内容',
+      fbCopied:         '已复制',
+      fbPrivacy:        '将在新标签页打开反馈表单（Tally），并预填你的描述、扩展版本和语言。在表单中点击提交之前不会发送任何内容。描述包含在链接中，可能会留在浏览器历史记录里。',
+      fbThanks:         '谢谢！请在刚打开的表单中确认并提交。如果表单没有打开，请复制内容并粘贴到 {url}。',
     }
   }
 };
@@ -240,7 +299,19 @@ const S = {
   showAdd: false,
   q:       '',
   showSet: false,
+  showFb:  false,
+  fb:      loadFbDraft(),
 };
+
+function loadFbDraft() {
+  const d = load('fbDraft') ?? {};
+  return {
+    sec:  FB_SECTIONS.includes(d.sec) ? d.sec : null,
+    type: FB_TYPES.includes(d.type) ? d.type : 'fbTypeBug',
+    text: typeof d.text === 'string' ? d.text : '',
+    sent: false,
+  };
+}
 
 // ── Timezone utils ──────────────────────────────────────────────
 function midnightMs(tz) {
@@ -323,6 +394,66 @@ function goodHours(rows, cities, cats) {
     getCat(r.h, cats) === 'work' &&
     others.every(c => getCat(r.ct[c.id].h, cats) !== 'sleep')
   ).map(r => r.h);
+}
+
+// ── Feedback helpers ────────────────────────────────────────────
+function saveFbDraft() {
+  const { sec, type, text } = S.fb;
+  localStorage.setItem('fbDraft', JSON.stringify({ sec, type, text }));
+}
+
+// "At least one word": any letter or digit in any script (CJK included)
+function fbHasWord(text) { return /[\p{L}\p{N}]/u.test(text); }
+
+function fbError() {
+  if (!S.fb.sec) return t('fbNeedSection');
+  if (!fbHasWord(S.fb.text)) return t('fbNeedText');
+  return '';
+}
+
+// The only data that leaves the popup: choice labels (English, to match the
+// Tally options), the description, extension version and UI language.
+function fbFields(fb = S.fb) {
+  const enUi = LANGS.en.ui;
+  return {
+    feature:     enUi[fb.sec] ?? '',
+    type:        enUi[fb.type] ?? '',
+    description: fb.text.trim(),
+    version:     (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.().version) || '',
+    lang:        S.lang,
+  };
+}
+
+function fbBody(f = fbFields()) {
+  return [`Feature: ${f.feature}`, `Type: ${f.type}`, '', f.description, '',
+          `ZimpleTime ${f.version || '?'} · ${f.lang}`].join('\n');
+}
+
+function fbFormUrl(f = fbFields()) {
+  const qs = new URLSearchParams();
+  Object.entries(TALLY_FIELDS).forEach(([k, name]) => { if (f[k]) qs.set(name, f[k]); });
+  return `${FEEDBACK_FORM_URL}?${qs}`;
+}
+
+function submitFeedback() {
+  if (fbError()) return;
+  const fields = fbFields();
+  const url = fbFormUrl(fields);
+  // chrome.tabs.create needs no permission (only reading tab URLs/titles does)
+  if (typeof chrome !== 'undefined' && chrome.tabs?.create) chrome.tabs.create({ url });
+  else window.open(url, '_blank', 'noopener');
+  // Keep the text in memory only, so "copy" still works on the thanks screen
+  S.fb = { sec:null, type:'fbTypeBug', text:'', sent:true, lastBody:fbBody(fields) };
+  localStorage.removeItem('fbDraft');
+  render();
+}
+
+function updateFbSubmit() {
+  const err = fbError();
+  const btn = document.querySelector('.fb-send');
+  const hint = document.querySelector('.fb-hint');
+  if (btn) btn.disabled = !!err;
+  if (hint) hint.textContent = err;
 }
 
 // ── Render ──────────────────────────────────────────────────────
@@ -546,15 +677,62 @@ function render() {
       </div>
     </div>` : '';
 
+  // ── Feedback panel ──
+  const fbErr = fbError();
+  const fbH = S.showFb ? `
+    <div class="s-overlay">
+      <div class="s-panel">
+        <div class="s-head">
+          <span>${t('fbTitle')}</span>
+          <button data-a="close-fb">${t('close')}</button>
+        </div>
+        ${S.fb.sent ? `
+          <div class="fb-thanks">${t('fbThanks', { url: esc(FEEDBACK_FORM_URL) })}</div>
+          <button class="s-done" data-a="close-fb">${t('done')}</button>
+          <button class="fb-copy" data-a="fb-copy">${t('fbCopy')}</button>
+        ` : `
+          <div class="s-cat">
+            <div class="s-cat-n">${t('fbSection')}</div>
+            <div class="lang-options">
+              ${FB_SECTIONS.map(k =>
+                `<button class="lang-btn${S.fb.sec===k?' on':''}" data-a="fb-sec" data-k="${k}">${t(k)}</button>`
+              ).join('')}
+            </div>
+          </div>
+          <div class="s-cat">
+            <div class="s-cat-n">${t('fbType')}</div>
+            <div class="lang-options">
+              ${FB_TYPES.map(k =>
+                `<button class="lang-btn${S.fb.type===k?' on':''}" data-a="fb-type" data-k="${k}">${t(k)}</button>`
+              ).join('')}
+            </div>
+          </div>
+          <div class="s-cat">
+            <div class="s-cat-n">${t('fbDesc')}</div>
+            <textarea class="fb-text" rows="3" maxlength="2000" data-a="fb-text"
+                      placeholder="${esc(t('fbPlaceholder'))}">${esc(S.fb.text)}</textarea>
+            <div class="fb-hint">${fbErr}</div>
+          </div>
+          <div class="fb-privacy">${t('fbPrivacy')}</div>
+          <button class="s-done fb-send" data-a="fb-send" title="Ctrl/⌘ + Enter"${fbErr?' disabled':''}>${t('fbSubmit')}</button>
+          <button class="fb-copy" data-a="fb-copy">${t('fbCopy')}</button>
+        `}
+      </div>
+    </div>` : '';
+
   // ── Assemble ──
   document.getElementById('root').innerHTML = `
     ${setH}
+    ${fbH}
     <div class="hdr">
       <div>
         <div class="ttl">ZimpleTime</div>
         <div class="datelbl">${fmtDate(primary.tz)}</div>
       </div>
-      <button class="s-btn" data-a="open-set">⚙</button>
+      <div class="hdr-btns">
+        <button class="s-btn q-btn" data-a="open-fb" title="${esc(t('feedbackBtn'))}" aria-label="${esc(t('feedbackBtn'))}">?</button>
+        <button class="s-btn" data-a="open-set" title="${esc(t('settingsBtn'))}" aria-label="${esc(t('settingsBtn'))}">⚙</button>
+      </div>
     </div>
     <div class="city-strip">${stripH}</div>
     <div class="pills">${pillsH}</div>
@@ -588,7 +766,7 @@ function esc(s) {
 
 // ── Events ──────────────────────────────────────────────────────
 document.addEventListener('click', e => {
-  if (e.target.classList.contains('s-overlay')) { S.showSet=false; save(); render(); return; }
+  if (e.target.classList.contains('s-overlay')) { S.showSet=false; S.showFb=false; save(); render(); return; }
   const el = e.target.closest('[data-a]');
   if (!el) return;
   const a = el.dataset.a;
@@ -628,6 +806,18 @@ document.addEventListener('click', e => {
     S.lang=el.dataset.lang; save(); render();
   } else if (a==='dl-tpl') {
     downloadLangTemplate();
+  } else if (a==='open-fb') {
+    S.showFb=true; S.showSet=false; S.fb.sent=false; render();
+    setTimeout(()=>document.querySelector('.fb-text')?.focus(), 0);
+  } else if (a==='close-fb') {
+    S.showFb=false; S.fb.sent=false; render();
+  } else if (a==='fb-sec' || a==='fb-type') {
+    S.fb[a==='fb-sec'?'sec':'type']=el.dataset.k; saveFbDraft(); render();
+  } else if (a==='fb-send') {
+    submitFeedback();
+  } else if (a==='fb-copy') {
+    const text = S.fb.sent ? S.fb.lastBody : fbBody();
+    navigator.clipboard?.writeText(text).then(()=>{ el.textContent=t('fbCopied'); });
   }
 });
 
@@ -637,6 +827,10 @@ document.addEventListener('input', e => {
     S.q=el.value; render();
     const inp=document.querySelector('.sq');
     if (inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length);}
+    return;
+  }
+  if (a==='fb-text') {
+    S.fb.text=el.value; saveFbDraft(); updateFbSubmit();
     return;
   }
   if (a==='range') {
@@ -664,6 +858,15 @@ document.addEventListener('input', e => {
   }
 });
 
+// Keyboard: Ctrl/Cmd+Enter in the description sends feedback
+// (Esc already closes the whole popup in Chrome; the draft is autosaved)
+document.addEventListener('keydown', e => {
+  if (e.key==='Enter' && (e.ctrlKey || e.metaKey) && e.target.dataset?.a==='fb-text') {
+    e.preventDefault();
+    submitFeedback();
+  }
+});
+
 // ── Init ────────────────────────────────────────────────────────
 render();
-setInterval(()=>{ if(!S.showSet&&!S.showAdd) render(); }, 30_000);
+setInterval(()=>{ if(!S.showSet&&!S.showAdd&&!S.showFb) render(); }, 30_000);
