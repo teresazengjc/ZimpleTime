@@ -38,12 +38,24 @@ const CAT_ROW  = { sleep:'#EDF3F9', work:'#FAF4E8', rest:'#EDF4ED', none:'transp
 const CAT_KEYS = ['sleep','work','rest'];
 
 // ── Feedback ────────────────────────────────────────────────────
-// Feedback opens the ZimpleTime Tally form in a new tab, prefilled through URL
-// parameters. The extension itself sends nothing and needs no permissions.
-const FEEDBACK_FORM_URL = 'https://tally.so/r/8NoArk';
-// Tally hidden-field names (case-sensitive) → must match the form exactly
-const TALLY_FIELDS = { feature:'feature', type:'type', description:'description',
-                       version:'version', lang:'lang' };
+// Feedback opens the ZimpleTime Google Form in a new tab, prefilled through URL
+// parameters ("Get pre-filled link" in Google Forms). The extension itself
+// sends nothing and needs no permissions.
+//
+// TO FILL IN after creating the form (see README → "Feedback form"):
+//   FEEDBACK_FORM_URL – the form's viewform link: https://docs.google.com/forms/d/e/<id>/viewform
+//   FORM_ENTRIES      – the entry.<number> of each question, from the pre-filled link
+const FEEDBACK_FORM_URL = 'https://docs.google.com/forms/d/e/REPLACE_WITH_FORM_ID/viewform';
+const FORM_ENTRIES = {
+  feature:     'entry.REPLACE_FEATURE',      // multiple choice: options = English fbSec* labels
+  type:        'entry.REPLACE_TYPE',         // multiple choice: Problem / Suggestion / Other
+  description: 'entry.REPLACE_DESCRIPTION',  // paragraph
+  version:     'entry.REPLACE_VERSION',      // short answer
+  lang:        'entry.REPLACE_LANG',         // short answer
+};
+// Keep the prefilled link a safe length for Google Forms; the full text can
+// always be copied with "Copy text".
+const FB_MAX_URL = 6000;
 const FB_SECTIONS = ['fbSecClock','fbSecCities','fbSecTable','fbSecTimeline',
                      'fbSecRecommend','fbSecSettings','fbSecLang','fbSecOther'];
 const FB_TYPES    = ['fbTypeBug','fbTypeIdea','fbTypeOther'];
@@ -112,7 +124,7 @@ const LANGS = {
       fbSubmit:         'Continue to feedback form',
       fbCopy:           'Copy text',
       fbCopied:         'Copied',
-      fbPrivacy:        'Opens our feedback form (Tally) in a new tab with your text, the extension version and language filled in. Nothing is sent until you submit it there. Your text is part of the link, so it may appear in your browser history.',
+      fbPrivacy:        'Opens our feedback form (Google Forms) in a new tab with your text, the extension version and language filled in. Nothing is sent until you submit it there. Your text is part of the link, so it may appear in your browser history.',
       fbThanks:         'Thanks! Finish and submit in the form that just opened. If it didn\'t open, copy your text and paste it into {url}.',
     }
   },
@@ -190,7 +202,7 @@ const LANGS = {
       fbSubmit:         '前往反馈表单',
       fbCopy:           '复制内容',
       fbCopied:         '已复制',
-      fbPrivacy:        '将在新标签页打开反馈表单（Tally），并预填你的描述、扩展版本和语言。在表单中点击提交之前不会发送任何内容。描述包含在链接中，可能会留在浏览器历史记录里。',
+      fbPrivacy:        '将在新标签页打开反馈表单（Google 表单），并预填你的描述、扩展版本和语言。在表单中点击提交之前不会发送任何内容。描述包含在链接中，可能会留在浏览器历史记录里。',
       fbThanks:         '谢谢！请在刚打开的表单中确认并提交。如果表单没有打开，请复制内容并粘贴到 {url}。',
     }
   }
@@ -416,13 +428,14 @@ function saveFbDraft() {
 function fbHasWord(text) { return /[\p{L}\p{N}]/u.test(text); }
 
 function fbError() {
-  if (!S.fb.sec) return t('fbNeedSection');
-  if (!fbHasWord(S.fb.text)) return t('fbNeedText');
+  // Raw strings: used both via textContent and (escaped) in the template
+  if (!S.fb.sec) return tRaw('fbNeedSection');
+  if (!fbHasWord(S.fb.text)) return tRaw('fbNeedText');
   return '';
 }
 
 // The only data that leaves the popup: choice labels (English, to match the
-// Tally options), the description, extension version and UI language.
+// Google Form options), the description, extension version and UI language.
 function fbFields(fb = S.fb) {
   const enUi = LANGS.en.ui;
   return {
@@ -440,9 +453,21 @@ function fbBody(f = fbFields()) {
 }
 
 function fbFormUrl(f = fbFields()) {
-  const qs = new URLSearchParams();
-  Object.entries(TALLY_FIELDS).forEach(([k, name]) => { if (f[k]) qs.set(name, f[k]); });
-  return `${FEEDBACK_FORM_URL}?${qs}`;
+  const build = desc => {
+    const qs = new URLSearchParams({ usp:'pp_url' });
+    Object.entries(FORM_ENTRIES).forEach(([k, name]) => {
+      const v = k === 'description' ? desc : f[k];
+      if (v) qs.set(name, v);
+    });
+    return `${FEEDBACK_FORM_URL}?${qs}`;
+  };
+  // Very long (mostly CJK) text: shorten only the prefilled copy
+  let desc = f.description, url = build(desc);
+  while (url.length > FB_MAX_URL && desc.length > 0) {
+    desc = [...desc].slice(0, Math.floor([...desc].length * 0.9)).join('');
+    url = build(desc + '…');
+  }
+  return url;
 }
 
 function submitFeedback() {
@@ -697,7 +722,7 @@ function render() {
           <button data-a="close-fb">${t('close')}</button>
         </div>
         ${S.fb.sent ? `
-          <div class="fb-thanks">${t('fbThanks', { url: esc(FEEDBACK_FORM_URL) })}</div>
+          <div class="fb-thanks">${t('fbThanks', { url: FEEDBACK_FORM_URL })}</div>
           <button class="s-done" data-a="close-fb">${t('done')}</button>
           <button class="fb-copy" data-a="fb-copy">${t('fbCopy')}</button>
         ` : `
@@ -720,8 +745,8 @@ function render() {
           <div class="s-cat">
             <div class="s-cat-n">${t('fbDesc')}</div>
             <textarea class="fb-text" rows="3" maxlength="2000" data-a="fb-text"
-                      placeholder="${esc(t('fbPlaceholder'))}">${esc(S.fb.text)}</textarea>
-            <div class="fb-hint">${fbErr}</div>
+                      placeholder="${t('fbPlaceholder')}">${esc(S.fb.text)}</textarea>
+            <div class="fb-hint">${esc(fbErr)}</div>
           </div>
           <div class="fb-privacy">${t('fbPrivacy')}</div>
           <button class="s-done fb-send" data-a="fb-send" title="Ctrl/⌘ + Enter"${fbErr?' disabled':''}>${t('fbSubmit')}</button>
@@ -740,8 +765,8 @@ function render() {
         <div class="datelbl">${esc(fmtDate(primary.tz))}</div>
       </div>
       <div class="hdr-btns">
-        <button class="s-btn q-btn" data-a="open-fb" title="${esc(t('feedbackBtn'))}" aria-label="${esc(t('feedbackBtn'))}">?</button>
-        <button class="s-btn" data-a="open-set" title="${esc(t('settingsBtn'))}" aria-label="${esc(t('settingsBtn'))}">⚙</button>
+        <button class="s-btn q-btn" data-a="open-fb" title="${t('feedbackBtn')}" aria-label="${t('feedbackBtn')}">?</button>
+        <button class="s-btn" data-a="open-set" title="${t('settingsBtn')}" aria-label="${t('settingsBtn')}">⚙</button>
       </div>
     </div>
     <div class="city-strip">${stripH}</div>
@@ -827,7 +852,7 @@ document.addEventListener('click', e => {
     submitFeedback();
   } else if (a==='fb-copy') {
     const text = S.fb.sent ? S.fb.lastBody : fbBody();
-    navigator.clipboard?.writeText(text).then(()=>{ el.textContent=t('fbCopied'); });
+    navigator.clipboard?.writeText(text).then(()=>{ el.textContent=tRaw('fbCopied'); });
   }
 });
 
