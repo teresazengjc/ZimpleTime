@@ -152,10 +152,17 @@ function getLang() {
   return S.customPacks.find(p => p.meta?.code === S.lang) ?? LANGS.en;
 }
 
-function t(key, vars = {}) {
-  let str = getLang().ui[key] ?? LANGS.en.ui[key] ?? key;
-  Object.entries(vars).forEach(([k, v]) => { str = str.replaceAll(`{${k}}`, v); });
+/** Raw (unescaped) UI string. Only use for non-HTML sinks (textContent, alert). */
+function tRaw(key, vars = {}) {
+  let str = getLang().ui?.[key] ?? LANGS.en.ui[key] ?? key;
+  Object.entries(vars).forEach(([k, v]) => { str = str.split(`{${k}}`).join(String(v)); });
   return str;
+}
+
+/** HTML-escaped UI string — safe to put in innerHTML text or attribute values.
+ *  Language packs can be imported from arbitrary JSON, so never trust them as HTML. */
+function t(key, vars = {}) {
+  return esc(tRaw(key, vars));
 }
 
 /** Localized city display name */
@@ -169,10 +176,13 @@ function countryLabel(country) {
 }
 
 function fmtDate(tz) {
-  const locale = getLang().dateLocale ?? 'en-US';
-  return new Date().toLocaleDateString(locale, {
-    timeZone:tz, year:'numeric', month:'long', day:'numeric', weekday:'short'
-  });
+  const opts = { timeZone:tz, year:'numeric', month:'long', day:'numeric', weekday:'short' };
+  try {
+    return new Date().toLocaleDateString(getLang().dateLocale ?? 'en-US', opts);
+  } catch {
+    // Imported packs may carry an invalid locale tag (RangeError) — fall back.
+    return new Date().toLocaleDateString('en-US', opts);
+  }
 }
 
 function validatePack(pack) {
@@ -339,16 +349,16 @@ function render() {
   const stripH = S.cities.map(c => {
     const tm = localAt(now.getTime(), c.tz);
     return `<div class="cs-item${c.primary?' primary':''}">
-      <div class="cs-name">${cityLabel(c)}</div>
+      <div class="cs-name">${esc(cityLabel(c))}</div>
       <div class="cs-time">${tm.hhmm}</div>
-      <div class="cs-country">${countryLabel(c.country)}</div>
+      <div class="cs-country">${esc(countryLabel(c.country))}</div>
     </div>`;
   }).join('');
 
   // ── Pills ──
   const pillsH = S.cities.map(c =>
-    `<button class="pill${c.primary?' primary':''}" data-a="set-primary" data-id="${c.id}">
-      ${cityLabel(c)}${!c.primary ? `<span class="px" data-a="remove" data-id="${c.id}">×</span>` : ''}
+    `<button class="pill${c.primary?' primary':''}" data-a="set-primary" data-id="${esc(c.id)}">
+      ${esc(cityLabel(c))}${!c.primary ? `<span class="px" data-a="remove" data-id="${esc(c.id)}">×</span>` : ''}
     </button>`
   ).join('') + `<button class="pill add" data-a="toggle-add">${t('addCity')}</button>`;
 
@@ -370,9 +380,9 @@ function render() {
       <div class="sr">
         ${sugg.map(c =>
           `<button class="si" data-a="add-city"
-               data-id="${c.id}" data-label="${esc(c.label)}"
-               data-country="${esc(c.country)}" data-tz="${c.tz}">
-            <span>${cityLabel(c)}</span><span class="sc">${countryLabel(c.country)}</span>
+               data-id="${esc(c.id)}" data-label="${esc(c.label)}"
+               data-country="${esc(c.country)}" data-tz="${esc(c.tz)}">
+            <span>${esc(cityLabel(c))}</span><span class="sc">${esc(countryLabel(c.country))}</span>
           </button>`
         ).join('') || (q ? `<div class="se">${t('noResult')}</div>` : '')}
       </div>
@@ -385,8 +395,8 @@ function render() {
     <div class="tbl-wrap">
       <table>
         <thead><tr>
-          <th>${cityLabel(primary)}</th>
-          ${others.map(c=>`<th>${cityLabel(c)}</th>`).join('')}
+          <th>${esc(cityLabel(primary))}</th>
+          ${others.map(c=>`<th>${esc(cityLabel(c))}</th>`).join('')}
         </tr></thead>
         <tbody>
           ${rows.map(row => {
@@ -417,7 +427,7 @@ function render() {
         const ct = localAt(now.getTime(), c.tz);
         return `<div class="tl-row">
           <div class="tl-meta">
-            <span class="tl-city">${cityLabel(c)}${c.primary?`<span class="tl-base">${t('primaryBadge')}</span>`:''}</span>
+            <span class="tl-city">${esc(cityLabel(c))}${c.primary?`<span class="tl-base">${t('primaryBadge')}</span>`:''}</span>
             <span class="tl-ct">${ct.hhmm}</span>
           </div>
           <div class="tl-bar">
@@ -448,8 +458,8 @@ function render() {
     const asleep = others.filter(c => getCat(row.ct[c.id].h, cats) === 'sleep');
     meetH = `<div class="meet">
       <div class="meet-t">
-        ${cityLabel(primary)} ${String(S.selH).padStart(2,'0')}:00 →
-        ${others.map(c => `${cityLabel(c)} ${row.ct[c.id].hhmm}`).join(' · ')}
+        ${esc(cityLabel(primary))} ${String(S.selH).padStart(2,'0')}:00 →
+        ${others.map(c => `${esc(cityLabel(c))} ${row.ct[c.id].hhmm}`).join(' · ')}
       </div>
       ${asleep.length === 0
         ? `<div class="meet-ok">${t('allAwake')}</div>`
@@ -474,7 +484,7 @@ function render() {
                 } else {
                   const sleepers = others.filter(c => getCat(rows[h].ct[c.id].h, cats) === 'sleep');
                   return `<button class="gh-btn gh-sleep" data-a="sel-h" data-h="${h}"
-                    title="${sleepers.map(c=>cityLabel(c)).join(', ')} off hours">
+                    title="${esc(sleepers.map(c=>cityLabel(c)).join(', '))} off hours">
                     ${String(h).padStart(2,'0')}:00 · ${t('sleepingLabel')}</button>`;
                 }
               }).join('')
@@ -491,7 +501,7 @@ function render() {
       ).join('')}
     </div>
     <div class="dst">
-      ${S.cities.map(c=>`${cityLabel(c)}: ${offsetStr(c.tz)}${isDST(c.tz)?' '+t('dst'):''}`).join(' · ')}
+      ${S.cities.map(c=>`${esc(cityLabel(c))}: ${offsetStr(c.tz)}${isDST(c.tz)?' '+t('dst'):''}`).join(' · ')}
     </div>`;
 
   // ── Settings panel ──
@@ -530,7 +540,7 @@ function render() {
           <div class="lang-options">
             ${allLangs.map(lp =>
               `<button class="lang-btn${S.lang===lp.meta.code?' on':''}"
-                  data-a="set-lang" data-lang="${lp.meta.code}">${lp.meta.name}</button>`
+                  data-a="set-lang" data-lang="${esc(lp.meta.code)}">${esc(lp.meta.name)}</button>`
             ).join('')}
           </div>
           <div class="lang-row">
@@ -552,7 +562,7 @@ function render() {
     <div class="hdr">
       <div>
         <div class="ttl">ZimpleTime</div>
-        <div class="datelbl">${fmtDate(primary.tz)}</div>
+        <div class="datelbl">${esc(fmtDate(primary.tz))}</div>
       </div>
       <button class="s-btn" data-a="open-set">⚙</button>
     </div>
@@ -583,7 +593,7 @@ function render() {
 
 // ── Helpers ─────────────────────────────────────────────────────
 function esc(s) {
-  return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
 // ── Events ──────────────────────────────────────────────────────
