@@ -9,7 +9,8 @@
 | 值 | 填在哪里 |
 |---|---|
 | Formspree 表单地址：`https://formspree.io/f/xyejdrkl` | `extension/popup.js` 顶部的 `FEEDBACK_FORMSPREE_URL` |
-| 联系邮箱：`zimpleplus.art@gmail.com` | 隐私政策 Contact 一节（中英文各一处） |
+| 联系邮箱：`studio@zimpleplus.com` | 隐私政策 Contact 一节（中英文各一处） |
+| （Formspree 收件邮箱仍是 zimpleplus.art@gmail.com，只有开发者看得到，不对外显示） | Formspree 账号设置 |
 
 ---
 
@@ -51,7 +52,7 @@
 2. 在浏览器里打开 [`docs/privacy/google-sites.html`](privacy/google-sites.html)（粘贴专用版，中英双语，表格已改成列表）。
 3. 从 **ZimpleTime Privacy Policy** 标题开始，选中到页尾，复制；在 Sites 里点 **插入 → 文本框**，粘贴。
    标题、粗体、列表和链接都会保留。
-4. 联系邮箱已经是 `zimpleplus.art@gmail.com`，粘贴后检查一下 `mailto:` 链接还在。
+4. 联系邮箱已经是 `studio@zimpleplus.com`，粘贴后检查一下 `mailto:` 链接还在。
 5. 右上角 **发布 (Publish)**，网址例如 `https://sites.google.com/view/zimpletime-privacy`；
    「谁可以查看」选 **公开 (Public)**。用无痕窗口打开确认不用登录也能看到。
 6. 把这个网址填到 Chrome 应用商店后台的 **Privacy policy URL**。
