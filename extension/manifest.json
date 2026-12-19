@@ -12,6 +12,12 @@
       "128": "icon128.png"
     }
   },
+  "host_permissions": [
+    "https://formspree.io/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src https://formspree.io"
+  },
   "icons": {
     "16":  "icon16.png",
     "48":  "icon48.png",

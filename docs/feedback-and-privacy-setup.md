@@ -1,42 +1,49 @@
-# 反馈表单与隐私政策：上线前要做的设置
+# 反馈（Formspree）与隐私政策：上线前要做的设置
 
-扩展的「?」反馈按钮会在新标签页打开一个 **Google 表单**，并通过网址预填内容。
-扩展本身不发送任何数据，也不需要任何权限。隐私政策挂在 **Google Sites** 上（仓库是私有的，用不了 GitHub Pages）。
+扩展的「?」反馈面板里，用户选好板块和类型、写下描述（邮箱选填）后点 **Send feedback / 发送反馈**，
+扩展会直接向你的 **Formspree** 表单 POST 一次，用户留在扩展里，看到“已发送”或“发送失败”的提示，不会跳转网页。
+隐私政策仍挂在 **Google Sites** 上（仓库是私有的，用不了 GitHub Pages）。
 
-下面两件事需要在你自己的 Google 账号里完成，大约 15 分钟。
+上线前需要你提供两个值：
+
+| 值 | 填在哪里 |
+|---|---|
+| Formspree 表单地址（形如 `https://formspree.io/f/abcdwxyz`） | `extension/popup.js` 顶部的 `FEEDBACK_FORMSPREE_URL` |
+| 联系邮箱 | 隐私政策里的 `CONTACT_EMAIL`（中英文各 2 处：文字和 `mailto:` 链接） |
 
 ---
 
-## 一、创建 Google 表单
+## 一、创建 Formspree 表单（约 5 分钟）
 
-1. 打开 <https://forms.new>（会用当前登录的 Google 账号新建表单）。
-2. 表单标题：`ZimpleTime Feedback`；说明可写：`Thanks for helping improve ZimpleTime! / 感谢你的反馈！`
-3. 按顺序添加下面 6 个问题。**选项文字必须和下表完全一致**（英文、大小写、空格、斜杠），否则预填不上。
+1. 打开 <https://formspree.io>，注册并验证邮箱（反馈会转发到这个邮箱）。
+2. 点 **New form / + Add new**，名称写 `ZimpleTime Feedback`，接收邮箱选你刚验证的邮箱。
+3. 复制表单的 **Endpoint**，形如 `https://formspree.io/f/abcdwxyz`。
+4. 把这个地址发给 Claude，或者自己把 `extension/popup.js` 顶部的
+   `const FEEDBACK_FORMSPREE_URL = 'REPLACE_WITH_FORMSPREE_ENDPOINT';` 改成它。
+   没填之前，点发送会提示“当前版本尚未配置反馈功能”，不会发出任何请求。
+5. 不需要在 Formspree 里预先建字段。每条反馈会带这些字段：
 
-| # | 问题标题 | 题型 | 选项 / 说明 | 必填 |
-|---|---|---|---|---|
-| 1 | Feature / 板块 | 单选 (Multiple choice) | `Current times`、`Adding / removing cities`、`Table view`、`Timeline view`、`Recommended times`、`Custom time slots`、`Language`、`Other` | 是 |
-| 2 | Type / 类型 | 单选 | `Problem`、`Suggestion`、`Other` | 是 |
-| 3 | Description / 描述 | 段落 (Paragraph) | | 是 |
-| 4 | Email (optional) / 邮箱（选填） | 简答 (Short answer) | 希望收到回复再填。可在「回答验证」里选「文字 → 电子邮件地址」 | **否** |
-| 5 | Version / 版本 | 简答 | 自动填写，用户不用改 | 否 |
-| 6 | Language / 界面语言 | 简答 | 自动填写，用户不用改 | 否 |
+   | 字段 | 内容 |
+   |---|---|
+   | `feature` | 板块（固定用英文，如 `Table view`） |
+   | `type` | `Problem` / `Suggestion` / `Other` |
+   | `description` | 用户写的描述 |
+   | `email` | 用户选填的邮箱；填了的话 Formspree 会把它设为回复地址，直接回邮件即可 |
+   | `version` | 扩展版本 |
+   | `lang` | 界面语言（`en`、`zh-CN` 或导入的语言包代码） |
+   | `_subject` | 邮件标题：`ZimpleTime feedback: <板块> / <类型>` |
 
-4. 打开 **设置 (Settings) → 回复 (Responses)**，确认：
-   - 「收集电子邮件地址」= **不收集 (Do not collect)**
-   - 「限制为每人只能回复 1 次」= **关闭**（开着会强制用户登录 Google）
-   这两项和隐私政策里的承诺对应，请不要打开。
-5. 右上角点 **发送 (Send)** 旁的「⋮」→ **获取预填链接 (Get pre-filled link)**。
-   在每一题随便填一个值（单选随便选一个，文字题写 `x`），点 **获取链接 → 复制链接**。
-   得到的链接形如：
-   ```
-   https://docs.google.com/forms/d/e/1FAIpQL.../viewform?usp=pp_url&entry.111=Table+view&entry.222=Problem&entry.333=x&entry.444=x&entry.555=x&entry.666=x
-   ```
-6. 把这个链接发给 Claude，或者自己改 `extension/popup.js` 顶部：
-   - `FEEDBACK_FORM_URL` = `?` 前面那段（`https://docs.google.com/forms/d/e/1FAIpQL.../viewform`）
-   - `FORM_ENTRIES` 里依次填 `entry.111`（板块）、`entry.222`（类型）、`entry.333`（描述）、版本、语言对应的 `entry.数字`。
-     邮箱那题不用填进代码，用户自己选填。
-7. （可选）在表单的「回复」标签里点 **关联到表格 (Link to Sheets)**，反馈会自动进一张 Google 表格。
+6. 建好后装上扩展发一条测试反馈，确认邮箱能收到。如果扩展提示发送失败：
+   - 在表单的 **Settings** 里确认 reCAPTCHA / 验证码是关闭的（扩展是直接 POST，没法显示验证码）；
+   - 不要开启 “Allowed domains / 限制来源域名”，扩展的来源是 `chrome-extension://…`，不是网站域名。
+7. Formspree 免费版每月的提交数有上限，超出后会发送失败；反馈多了再考虑升级。
+
+### 扩展这边做了什么
+
+- `manifest.json` 加了 `"host_permissions": ["https://formspree.io/*"]`，保证弹窗里的请求不受跨域限制。
+  安装或更新时 Chrome 会提示“读取和更改您在 formspree.io 上的数据”。
+- 同时加了 `content_security_policy`，把 `connect-src` 限定为 `https://formspree.io`，扩展无法向其他任何地址发请求。
+- 请求不带 Cookie 和 Referer，15 秒超时。发送成功后本地草稿（含邮箱）删除；失败时保留草稿，可以重试或复制内容。
 
 ## 二、用 Google Sites 发布隐私政策
 
@@ -44,9 +51,7 @@
 2. 在浏览器里打开 [`docs/privacy/google-sites.html`](privacy/google-sites.html)（粘贴专用版，中英双语，表格已改成列表）。
 3. 从 **ZimpleTime Privacy Policy** 标题开始，选中到页尾，复制；在 Sites 里点 **插入 → 文本框**，粘贴。
    标题、粗体、列表和链接都会保留。
-4. 在 Sites 里把两处占位替换掉：
-   - 「ZimpleTime feedback form / 反馈表单」链接 → 第一步得到的 `viewform` 网址
-   - `CONTACT_EMAIL` → 你的联系邮箱（文字和 `mailto:` 链接都要改）
+4. 在 Sites 里把 `CONTACT_EMAIL` 换成你的联系邮箱（中英文各一处，文字和 `mailto:` 链接都要改）。
 5. 右上角 **发布 (Publish)**，网址例如 `https://sites.google.com/view/zimpletime-privacy`；
    「谁可以查看」选 **公开 (Public)**。用无痕窗口打开确认不用登录也能看到。
 6. 把这个网址填到 Chrome 应用商店后台的 **Privacy policy URL**。
@@ -55,6 +60,13 @@
 
 [`docs/privacy/privacy-policy.html`](privacy/privacy-policy.html) 是带样式的完整版本，内容与粘贴版相同，作为源文件保留。
 
-## 三、商店后台顺带要改的地方
+## 三、商店后台要跟着改的地方
 
-- **支持网址 Support URL**：之前填的是 Tally 链接，改成 Google 表单的 `viewform` 网址，或者 Google Sites 网址。
+扩展现在会把用户主动提交的反馈发到 Formspree，商店后台的填写要和这一点一致：
+
+- **权限说明 (Permission justification) → Host permission**：
+  ```
+  formspree.io is used only to deliver feedback the user writes and sends from the extension's "Help & feedback" panel. The request is sent only when the user presses "Send feedback". The extension does not read or change any web page.
+  ```
+- **数据使用 (Data usage)**：勾选 **Personally identifiable information**（选填的邮箱）和 **Personal communications**（反馈内容），其余不勾选；三项承诺照常全部勾选。
+- **支持网址 (Support URL)**：改成 Google Sites 隐私政策页的网址（或你的联系页）。不再使用 Google 表单链接。

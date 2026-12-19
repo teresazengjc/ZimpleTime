@@ -38,24 +38,15 @@ const CAT_ROW  = { sleep:'#EDF3F9', work:'#FAF4E8', rest:'#EDF4ED', none:'transp
 const CAT_KEYS = ['sleep','work','rest'];
 
 // ── Feedback ────────────────────────────────────────────────────
-// Feedback opens the ZimpleTime Google Form in a new tab, prefilled through URL
-// parameters ("Get pre-filled link" in Google Forms). The extension itself
-// sends nothing and needs no permissions.
+// Feedback is sent from inside the popup with one POST to the developer's
+// Formspree form (https://formspree.io). Nothing is sent until the user presses
+// "Send feedback". manifest.json allows connections to formspree.io only.
 //
-// TO FILL IN after creating the form (see README → "Feedback form"):
-//   FEEDBACK_FORM_URL – the form's viewform link: https://docs.google.com/forms/d/e/<id>/viewform
-//   FORM_ENTRIES      – the entry.<number> of each question, from the pre-filled link
-const FEEDBACK_FORM_URL = 'https://docs.google.com/forms/d/e/REPLACE_WITH_FORM_ID/viewform';
-const FORM_ENTRIES = {
-  feature:     'entry.REPLACE_FEATURE',      // multiple choice: options = English fbSec* labels
-  type:        'entry.REPLACE_TYPE',         // multiple choice: Problem / Suggestion / Other
-  description: 'entry.REPLACE_DESCRIPTION',  // paragraph
-  version:     'entry.REPLACE_VERSION',      // short answer
-  lang:        'entry.REPLACE_LANG',         // short answer
-};
-// Keep the prefilled link a safe length for Google Forms; the full text can
-// always be copied with "Copy text".
-const FB_MAX_URL = 6000;
+// TO FILL IN after creating the Formspree form (see docs/feedback-and-privacy-setup.md):
+//   FEEDBACK_FORMSPREE_URL – the form endpoint, e.g. https://formspree.io/f/abcdwxyz
+const FEEDBACK_FORMSPREE_URL = 'REPLACE_WITH_FORMSPREE_ENDPOINT';
+const FB_TIMEOUT_MS = 15000;
+const FB_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const FB_SECTIONS = ['fbSecClock','fbSecCities','fbSecTable','fbSecTimeline',
                      'fbSecRecommend','fbSecSettings','fbSecLang','fbSecOther'];
 const FB_TYPES    = ['fbTypeBug','fbTypeIdea','fbTypeOther'];
@@ -121,11 +112,18 @@ const LANGS = {
       fbPlaceholder:    'What happened, or what would you like to see?',
       fbNeedSection:    'Pick a section first',
       fbNeedText:       'Write at least one word',
-      fbSubmit:         'Continue to feedback form',
+      fbEmail:          'Email (optional)',
+      fbEmailPlaceholder:'Only if you\'d like a reply',
+      fbBadEmail:       'That email doesn\'t look right',
+      fbSubmit:         'Send feedback',
+      fbSending:        'Sending…',
       fbCopy:           'Copy text',
       fbCopied:         'Copied',
-      fbPrivacy:        'Opens our feedback form (Google Forms) in a new tab with your text, the extension version and language filled in. Nothing is sent until you submit it there. Your text is part of the link, so it may appear in your browser history.',
-      fbThanks:         'Thanks! Finish and submit in the form that just opened. If it didn\'t open, copy your text and paste it into {url}.',
+      fbPrivacy:        'Sends your choices, your text, your email if you add one, the extension version and language to the developer through Formspree. Nothing else is sent.',
+      fbThanks:         'Thanks! Your feedback was sent.',
+      fbFailed:         'Couldn\'t send your feedback. Check your connection and try again, or copy your text.',
+      fbNotReady:       'Feedback isn\'t set up in this build yet. Please copy your text instead.',
+      fbRetry:          'Try again',
     }
   },
   'zh-CN': {
@@ -199,11 +197,18 @@ const LANGS = {
       fbPlaceholder:    '遇到了什么问题，或者希望增加什么？',
       fbNeedSection:    '请先选择一个部分',
       fbNeedText:       '请至少写一个词',
-      fbSubmit:         '前往反馈表单',
+      fbEmail:          '邮箱（选填）',
+      fbEmailPlaceholder:'需要回复时再填',
+      fbBadEmail:       '邮箱格式好像不对',
+      fbSubmit:         '发送反馈',
+      fbSending:        '正在发送…',
       fbCopy:           '复制内容',
       fbCopied:         '已复制',
-      fbPrivacy:        '将在新标签页打开反馈表单（Google 表单），并预填你的描述、扩展版本和语言。在表单中点击提交之前不会发送任何内容。描述包含在链接中，可能会留在浏览器历史记录里。',
-      fbThanks:         '谢谢！请在刚打开的表单中确认并提交。如果表单没有打开，请复制内容并粘贴到 {url}。',
+      fbPrivacy:        '将通过 Formspree 把你选择的板块和类型、描述、你填写的邮箱（如有）、扩展版本和语言发送给开发者，不会发送其他任何内容。',
+      fbThanks:         '谢谢！反馈已发送。',
+      fbFailed:         '发送失败。请检查网络后重试，或复制内容。',
+      fbNotReady:       '当前版本尚未配置反馈功能，请先复制内容。',
+      fbRetry:          '重试',
     }
   }
 };
@@ -331,7 +336,9 @@ function loadFbDraft() {
     sec:  FB_SECTIONS.includes(d.sec) ? d.sec : null,
     type: FB_TYPES.includes(d.type) ? d.type : 'fbTypeBug',
     text: typeof d.text === 'string' ? d.text : '',
-    sent: false,
+    email: typeof d.email === 'string' ? d.email : '',
+    status: 'idle',   // idle | sending | sent | error
+    errKey: '',
   };
 }
 
@@ -420,8 +427,8 @@ function goodHours(rows, cities, cats) {
 
 // ── Feedback helpers ────────────────────────────────────────────
 function saveFbDraft() {
-  const { sec, type, text } = S.fb;
-  localStorage.setItem('fbDraft', JSON.stringify({ sec, type, text }));
+  const { sec, type, text, email } = S.fb;
+  localStorage.setItem('fbDraft', JSON.stringify({ sec, type, text, email }));
 }
 
 // "At least one word": any letter or digit in any script (CJK included)
@@ -431,20 +438,26 @@ function fbError() {
   // Raw strings: used both via textContent and (escaped) in the template
   if (!S.fb.sec) return tRaw('fbNeedSection');
   if (!fbHasWord(S.fb.text)) return tRaw('fbNeedText');
+  const email = S.fb.email.trim();
+  if (email && !FB_EMAIL_RE.test(email)) return tRaw('fbBadEmail');
   return '';
 }
 
-// The only data that leaves the popup: choice labels (English, to match the
-// Google Form options), the description, extension version and UI language.
+// The only data that leaves the popup: choice labels (always English, so the
+// submissions read the same whatever the UI language), the description, the
+// optional email, extension version and UI language.
 function fbFields(fb = S.fb) {
   const enUi = LANGS.en.ui;
-  return {
+  const f = {
     feature:     enUi[fb.sec] ?? '',
     type:        enUi[fb.type] ?? '',
     description: fb.text.trim(),
     version:     (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.().version) || '',
     lang:        S.lang,
   };
+  const email = fb.email.trim();
+  if (email) f.email = email;   // Formspree uses "email" as the reply-to address
+  return f;
 }
 
 function fbBody(f = fbFields()) {
@@ -452,42 +465,55 @@ function fbBody(f = fbFields()) {
           `ZimpleTime ${f.version || '?'} · ${f.lang}`].join('\n');
 }
 
-function fbFormUrl(f = fbFields()) {
-  const build = desc => {
-    const qs = new URLSearchParams({ usp:'pp_url' });
-    Object.entries(FORM_ENTRIES).forEach(([k, name]) => {
-      const v = k === 'description' ? desc : f[k];
-      if (v) qs.set(name, v);
-    });
-    return `${FEEDBACK_FORM_URL}?${qs}`;
-  };
-  // Very long (mostly CJK) text: shorten only the prefilled copy
-  let desc = f.description, url = build(desc);
-  while (url.length > FB_MAX_URL && desc.length > 0) {
-    desc = [...desc].slice(0, Math.floor([...desc].length * 0.9)).join('');
-    url = build(desc + '…');
-  }
-  return url;
+function fbConfigured() {
+  return /^https:\/\/formspree\.io\/f\/[A-Za-z0-9]+$/.test(FEEDBACK_FORMSPREE_URL);
 }
 
-function submitFeedback() {
-  if (fbError()) return;
+async function postFeedback(fields) {
+  const body = new FormData();
+  Object.entries(fields).forEach(([k, v]) => body.append(k, v));
+  body.append('_subject', `ZimpleTime feedback: ${fields.feature} / ${fields.type}`);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), FB_TIMEOUT_MS);
+  try {
+    const res = await fetch(FEEDBACK_FORMSPREE_URL, {
+      method: 'POST', body, signal: ctrl.signal,
+      headers: { Accept: 'application/json' },
+      credentials: 'omit', referrerPolicy: 'no-referrer',
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function submitFeedback() {
+  if (fbError() || S.fb.status === 'sending') return;
   const fields = fbFields();
-  const url = fbFormUrl(fields);
-  // chrome.tabs.create needs no permission (only reading tab URLs/titles does)
-  if (typeof chrome !== 'undefined' && chrome.tabs?.create) chrome.tabs.create({ url });
-  else window.open(url, '_blank', 'noopener');
-  // Keep the text in memory only, so "copy" still works on the thanks screen
-  S.fb = { sec:null, type:'fbTypeBug', text:'', sent:true, lastBody:fbBody(fields) };
-  localStorage.removeItem('fbDraft');
-  render();
+  if (!fbConfigured()) {
+    S.fb.status = 'error'; S.fb.errKey = 'fbNotReady'; render();
+    return;
+  }
+  S.fb.status = 'sending'; S.fb.errKey = ''; render();
+  const ok = await postFeedback(fields);
+  if (ok) {
+    // Keep the text in memory only, so "copy" still works on the thanks screen
+    S.fb = { sec:null, type:'fbTypeBug', text:'', email:'', status:'sent', errKey:'',
+             lastBody:fbBody(fields) };
+    localStorage.removeItem('fbDraft');
+  } else {
+    S.fb.status = 'error'; S.fb.errKey = 'fbFailed';
+  }
+  if (S.showFb) render();
 }
 
 function updateFbSubmit() {
   const err = fbError();
   const btn = document.querySelector('.fb-send');
   const hint = document.querySelector('.fb-hint');
-  if (btn) btn.disabled = !!err;
+  if (btn) btn.disabled = !!err || S.fb.status === 'sending';
   if (hint) hint.textContent = err;
 }
 
@@ -716,13 +742,13 @@ function render() {
   const fbErr = fbError();
   const fbH = S.showFb ? `
     <div class="s-overlay">
-      <div class="s-panel">
+      <div class="s-panel fb-panel">
         <div class="s-head">
           <span>${t('fbTitle')}</span>
           <button data-a="close-fb">${t('close')}</button>
         </div>
-        ${S.fb.sent ? `
-          <div class="fb-thanks">${t('fbThanks', { url: FEEDBACK_FORM_URL })}</div>
+        ${S.fb.status === 'sent' ? `
+          <div class="fb-thanks" role="status">${t('fbThanks')}</div>
           <button class="s-done" data-a="close-fb">${t('done')}</button>
           <button class="fb-copy" data-a="fb-copy">${t('fbCopy')}</button>
         ` : `
@@ -746,10 +772,17 @@ function render() {
             <div class="s-cat-n">${t('fbDesc')}</div>
             <textarea class="fb-text" rows="3" maxlength="2000" data-a="fb-text"
                       placeholder="${t('fbPlaceholder')}">${esc(S.fb.text)}</textarea>
+          </div>
+          <div class="s-cat">
+            <div class="s-cat-n">${t('fbEmail')}</div>
+            <input class="fb-email" type="email" maxlength="254" autocomplete="email" data-a="fb-email"
+                   placeholder="${t('fbEmailPlaceholder')}" value="${esc(S.fb.email)}">
             <div class="fb-hint">${esc(fbErr)}</div>
           </div>
+          ${S.fb.status === 'error' ? `<div class="fb-error" role="alert">${t(S.fb.errKey || 'fbFailed')}</div>` : ''}
           <div class="fb-privacy">${t('fbPrivacy')}</div>
-          <button class="s-done fb-send" data-a="fb-send" title="Ctrl/⌘ + Enter"${fbErr?' disabled':''}>${t('fbSubmit')}</button>
+          <button class="s-done fb-send" data-a="fb-send" title="Ctrl/⌘ + Enter"${fbErr || S.fb.status==='sending' ? ' disabled' : ''}>${
+            S.fb.status === 'sending' ? t('fbSending') : S.fb.status === 'error' ? t('fbRetry') : t('fbSubmit')}</button>
           <button class="fb-copy" data-a="fb-copy">${t('fbCopy')}</button>
         `}
       </div>
@@ -842,16 +875,20 @@ document.addEventListener('click', e => {
   } else if (a==='dl-tpl') {
     downloadLangTemplate();
   } else if (a==='open-fb') {
-    S.showFb=true; S.showSet=false; S.fb.sent=false; render();
+    S.showFb=true; S.showSet=false;
+    if (S.fb.status!=='sending') { S.fb.status='idle'; S.fb.errKey=''; }
+    render();
     setTimeout(()=>document.querySelector('.fb-text')?.focus(), 0);
   } else if (a==='close-fb') {
-    S.showFb=false; S.fb.sent=false; render();
+    S.showFb=false;
+    if (S.fb.status!=='sending') { S.fb.status='idle'; S.fb.errKey=''; }
+    render();
   } else if (a==='fb-sec' || a==='fb-type') {
     S.fb[a==='fb-sec'?'sec':'type']=el.dataset.k; saveFbDraft(); render();
   } else if (a==='fb-send') {
     submitFeedback();
   } else if (a==='fb-copy') {
-    const text = S.fb.sent ? S.fb.lastBody : fbBody();
+    const text = S.fb.status==='sent' ? S.fb.lastBody : fbBody();
     navigator.clipboard?.writeText(text).then(()=>{ el.textContent=tRaw('fbCopied'); });
   }
 });
@@ -864,8 +901,8 @@ document.addEventListener('input', e => {
     if (inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length);}
     return;
   }
-  if (a==='fb-text') {
-    S.fb.text=el.value; saveFbDraft(); updateFbSubmit();
+  if (a==='fb-text' || a==='fb-email') {
+    S.fb[a==='fb-text'?'text':'email']=el.value; saveFbDraft(); updateFbSubmit();
     return;
   }
   if (a==='range') {
@@ -896,7 +933,7 @@ document.addEventListener('input', e => {
 // Keyboard: Ctrl/Cmd+Enter in the description sends feedback
 // (Esc already closes the whole popup in Chrome; the draft is autosaved)
 document.addEventListener('keydown', e => {
-  if (e.key==='Enter' && (e.ctrlKey || e.metaKey) && e.target.dataset?.a==='fb-text') {
+  if (e.key==='Enter' && (e.ctrlKey || e.metaKey) && ['fb-text','fb-email'].includes(e.target.dataset?.a)) {
     e.preventDefault();
     submitFeedback();
   }

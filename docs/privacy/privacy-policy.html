@@ -37,11 +37,11 @@
   <!-- ===================== English ===================== -->
   <section id="en" lang="en">
     <h1>ZimpleTime Privacy Policy</h1>
-    <p class="meta">Effective date: December 1, 2026 · Applies to the ZimpleTime Chrome extension, version 1.0.0 and later</p>
+    <p class="meta">Effective date: December 19, 2026 · Applies to the ZimpleTime Chrome extension, version 1.0.0 and later</p>
 
     <div class="summary">
-      <strong>In short:</strong> ZimpleTime does not collect, transmit, sell or share any personal data.
-      Everything you set up in the extension stays in your own browser. There are no accounts, analytics, ads or trackers.
+      <strong>In short:</strong> ZimpleTime does not collect, sell or share personal data, and runs no analytics, ads or trackers.
+      Everything you set up in the extension stays in your own browser. The only time anything leaves your browser is when you choose to send feedback.
     </div>
 
     <h2>What the extension stores, and where</h2>
@@ -51,18 +51,18 @@
       <tr><td>Your list of cities and which one is primary</td><td>So your cities are still there next time you open the extension</td></tr>
       <tr><td>Your custom sleep / work / rest hours</td><td>To colour the table and timeline the way you set them</td></tr>
       <tr><td>Your interface language, and any language pack you import</td><td>To show the extension in your chosen language</td></tr>
-      <tr><td>An unsent feedback draft, if you start one</td><td>So you don't lose what you typed if the popup closes. It is deleted once you continue to the feedback form.</td></tr>
+      <tr><td>An unsent feedback draft, if you start one</td><td>So you don't lose what you typed (including the optional email) if the popup closes. It is deleted once your feedback is sent.</td></tr>
     </table></div>
     <p>On first launch, the extension reads your device's time zone through the browser's built-in <code>Intl</code> API to pick a sensible starting city. This happens locally and the result is not sent anywhere.</p>
     <p>If you import a language pack, the file is read locally in your browser and saved in <code>localStorage</code>. It is not uploaded.</p>
 
     <h2>Permissions</h2>
-    <p>ZimpleTime requests no Chrome permissions and no access to websites. It cannot read your tabs, browsing history or page content.</p>
+    <p>ZimpleTime requests no Chrome API permissions. Its only site access is to <code>formspree.io</code>, which it needs to deliver the feedback you choose to send. It cannot read your tabs, browsing history or the content of any web page.</p>
 
     <h2>Network access</h2>
-    <p>The extension makes no network requests. All time zone calculations run offline in your browser.</p>
-    <p>The one exception is optional and started by you: if you choose <em>Help &amp; feedback</em> and press <em>Continue to feedback form</em>, the extension opens our feedback form, made with Google Forms (<a href="https://docs.google.com/forms">docs.google.com/forms</a>), in a new browser tab. The form is pre-filled with the section and type you picked, the text you wrote, the extension version and your interface language. The form also has an optional email field, which is left empty; fill it in only if you would like a reply. Nothing reaches us unless you submit the form on that page. Because the pre-filled text is part of the page link, it may appear in your browser history.</p>
-    <p>The form does not require a Google account, and we do not turn on Google Forms' option to record your Google account email. Your submission is stored in the developer's Google account and used only to read and respond to your feedback; it is not shared with anyone. Google, which hosts the form, handles your visit under the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>
+    <p>All time zone calculations run offline in your browser. The extension makes no network requests on its own.</p>
+    <p>The one exception is optional and started by you: if you open <em>Help &amp; feedback</em> and press <em>Send feedback</em>, the extension sends one request to Formspree (<a href="https://formspree.io">formspree.io</a>), the form service the developer uses to receive feedback. That request contains only the section and type you picked, the text you wrote, your email address if you chose to enter one (it is optional; add it only if you would like a reply), the extension version and your interface language. Nothing is sent until you press the button, and nothing is sent automatically.</p>
+    <p>Formspree stores the submission and forwards it to the developer by email. It is used only to read and respond to your feedback, and is not shared with anyone else. Formspree processes the submission, including technical data such as your IP address that any web request carries, under the <a href="https://formspree.io/legal/privacy-policy/">Formspree Privacy Policy</a>. To have a submission deleted, contact us using the details below.</p>
 
     <h2>What we do not do</h2>
     <ul>
@@ -83,7 +83,7 @@
     <p>If this policy changes, the new version will be posted on this page with a new effective date. If a future version of the extension ever needs to handle personal data, it will ask for your consent first.</p>
 
     <h2>Contact</h2>
-    <p>Questions about this policy: use the <a href="FEEDBACK_FORM_URL">ZimpleTime feedback form</a> or email <a href="mailto:CONTACT_EMAIL">CONTACT_EMAIL</a>.</p>
+    <p>Questions about this policy: use <em>Help &amp; feedback</em> in the extension, or email <a href="mailto:CONTACT_EMAIL">CONTACT_EMAIL</a>.</p>
   </section>
 
   <hr>
@@ -91,11 +91,11 @@
   <!-- ===================== 简体中文 ===================== -->
   <section id="zh" lang="zh-CN">
     <h1 style="margin-top:48px">ZimpleTime 隐私政策</h1>
-    <p class="meta">生效日期：2026 年 12 月 1 日 · 适用于 ZimpleTime Chrome 扩展 1.0.0 及以后版本</p>
+    <p class="meta">生效日期：2026 年 12 月 19 日 · 适用于 ZimpleTime Chrome 扩展 1.0.0 及以后版本</p>
 
     <div class="summary">
-      <strong>简而言之：</strong>ZimpleTime 不收集、不传输、不出售、不共享任何个人数据。
-      你在扩展中的所有设置都只保存在你自己的浏览器里。没有账号、没有统计分析、没有广告、没有追踪。
+      <strong>简而言之：</strong>ZimpleTime 不收集、不出售、不共享个人数据，没有统计分析、广告或追踪。
+      你在扩展中的所有设置都只保存在你自己的浏览器里。只有当你主动发送反馈时，才会有内容离开你的浏览器。
     </div>
 
     <h2>扩展保存哪些内容、保存在哪里</h2>
@@ -105,18 +105,18 @@
       <tr><td>你添加的城市列表，以及哪个是基准城市</td><td>下次打开扩展时城市仍然在</td></tr>
       <tr><td>你自定义的睡觉 / 工作 / 休息时间段</td><td>按你的设置为表格和时间轴着色</td></tr>
       <tr><td>界面语言，以及你导入的语言包</td><td>用你选择的语言显示界面</td></tr>
-      <tr><td>尚未提交的反馈草稿（如果你开始写了）</td><td>弹窗意外关闭时不丢失内容；进入反馈表单后即删除</td></tr>
+      <tr><td>尚未提交的反馈草稿（如果你开始写了）</td><td>弹窗意外关闭时不丢失已填内容（包括选填的邮箱）；反馈发送成功后即删除</td></tr>
     </table></div>
     <p>首次打开时，扩展通过浏览器内置的 <code>Intl</code> API 读取设备时区，用来选择一个合适的初始城市。这一步完全在本地完成，结果不会发送到任何地方。</p>
     <p>如果你导入语言包，文件只在浏览器本地读取并保存在 <code>localStorage</code> 中，不会上传。</p>
 
     <h2>权限</h2>
-    <p>ZimpleTime 不申请任何 Chrome 权限，也不访问任何网站。它无法读取你的标签页、浏览记录或网页内容。</p>
+    <p>ZimpleTime 不申请任何 Chrome API 权限。它唯一能访问的网站是 <code>formspree.io</code>，仅用于发送你主动提交的反馈。它无法读取你的标签页、浏览记录或任何网页的内容。</p>
 
     <h2>网络访问</h2>
-    <p>扩展不发起任何网络请求，所有时区换算都在浏览器本地离线完成。</p>
-    <p>唯一的例外由你主动触发，且完全可选：当你点击“帮助与反馈”并选择“前往反馈表单”时，扩展会在新标签页中打开用 Google 表单（<a href="https://docs.google.com/forms">docs.google.com/forms</a>）制作的反馈表单，并预先填入你选择的功能模块和类型、你写的内容、扩展版本号和界面语言。表单里还有一个选填的邮箱栏，默认留空，只有希望收到回复时才需要填写。只有当你在该页面上提交表单后，我们才会收到内容。由于预填内容包含在页面链接中，它可能出现在你的浏览器历史记录里。</p>
-    <p>填写表单无需登录 Google 账号，我们也没有开启 Google 表单“收集 Google 账号邮箱”的选项。你提交的内容保存在开发者的 Google 账号中，仅用于阅读和回复你的反馈，不会与任何人共享。表单由 Google 托管，你访问表单页面的行为受 <a href="https://policies.google.com/privacy?hl=zh-CN">Google 隐私权政策</a> 约束。</p>
+    <p>所有时区换算都在浏览器本地离线完成，扩展不会自行发起任何网络请求。</p>
+    <p>唯一的例外由你主动触发，且完全可选：当你打开“帮助与反馈”并点击“发送反馈”时，扩展会向 Formspree（<a href="https://formspree.io">formspree.io</a>，开发者用来接收反馈的表单服务）发送一次请求。请求中只包含你选择的板块和类型、你写的内容、你选填的邮箱（可不填，只有希望收到回复时才需要填写）、扩展版本号和界面语言。在你点击按钮之前不会发送任何内容，也不会自动发送。</p>
+    <p>Formspree 会保存这条反馈并通过邮件转发给开发者。反馈仅用于阅读和回复，不会与其他任何人共享。Formspree 依据 <a href="https://formspree.io/legal/privacy-policy/">Formspree 隐私政策</a> 处理提交内容，以及任何网络请求都会带有的技术信息（例如 IP 地址）。如需删除你提交的反馈，请通过下方方式联系我们。</p>
 
     <h2>我们不会做的事</h2>
     <ul>
@@ -137,7 +137,7 @@
     <p>如本政策有变动，新版本将发布在本页面并更新生效日期。如果未来版本需要处理个人数据，会事先征得你的同意。</p>
 
     <h2>联系我们</h2>
-    <p>对本政策有疑问，请通过 <a href="FEEDBACK_FORM_URL">ZimpleTime 反馈表单</a> 或发送邮件至 <a href="mailto:CONTACT_EMAIL">CONTACT_EMAIL</a> 联系我们。</p>
+    <p>对本政策有疑问，请在扩展中点击“帮助与反馈”，或发送邮件至 <a href="mailto:CONTACT_EMAIL">CONTACT_EMAIL</a> 联系我们。</p>
   </section>
 </main>
 </body>
