@@ -44,7 +44,7 @@ const CAT_KEYS = ['sleep','work','rest'];
 //
 // TO FILL IN after creating the Formspree form (see docs/feedback-and-privacy-setup.md):
 //   FEEDBACK_FORMSPREE_URL – the form endpoint, e.g. https://formspree.io/f/abcdwxyz
-const FEEDBACK_FORMSPREE_URL = 'REPLACE_WITH_FORMSPREE_ENDPOINT';
+const FEEDBACK_FORMSPREE_URL = 'https://formspree.io/f/xyejdrkl';
 const FB_TIMEOUT_MS = 15000;
 const FB_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const FB_SECTIONS = ['fbSecClock','fbSecCities','fbSecTable','fbSecTimeline',
@@ -368,8 +368,10 @@ function localAt(utcMs, tz) {
 
 function buildRows(cities, primary) {
   const mn  = midnightMs(primary.tz);
-  const ref = {};
-  cities.forEach(c => { const x = localAt(mn, c.tz); ref[c.id] = Date.UTC(x.y, x.mo-1, x.d); });
+  // Day offsets are relative to the primary city's calendar date, so a city
+  // west of the primary shows −1d only for hours that fall on its previous day.
+  const p0  = localAt(mn, primary.tz);
+  const refDay = Date.UTC(p0.y, p0.mo-1, p0.d);
   const nowH = Math.max(0, Math.min(23, Math.floor((Date.now() - mn) / 3_600_000)));
   const rows = Array.from({ length:24 }, (_, h) => {
     const ms = mn + h * 3_600_000;
@@ -377,7 +379,7 @@ function buildRows(cities, primary) {
     cities.forEach(c => {
       const info   = localAt(ms, c.tz);
       ct[c.id]     = info;
-      dayOff[c.id] = Math.round((Date.UTC(info.y, info.mo-1, info.d) - ref[c.id]) / 86_400_000);
+      dayOff[c.id] = Math.round((Date.UTC(info.y, info.mo-1, info.d) - refDay) / 86_400_000);
     });
     return { h, ms, ct, dayOff };
   });

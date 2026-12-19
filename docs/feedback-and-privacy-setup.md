@@ -4,12 +4,12 @@
 扩展会直接向你的 **Formspree** 表单 POST 一次，用户留在扩展里，看到“已发送”或“发送失败”的提示，不会跳转网页。
 隐私政策仍挂在 **Google Sites** 上（仓库是私有的，用不了 GitHub Pages）。
 
-上线前需要你提供两个值：
+上线需要的两个值（2026-12-19 已填好）：
 
 | 值 | 填在哪里 |
 |---|---|
-| Formspree 表单地址（形如 `https://formspree.io/f/abcdwxyz`） | `extension/popup.js` 顶部的 `FEEDBACK_FORMSPREE_URL` |
-| 联系邮箱 | 隐私政策里的 `CONTACT_EMAIL`（中英文各 2 处：文字和 `mailto:` 链接） |
+| Formspree 表单地址：`https://formspree.io/f/xyejdrkl` | `extension/popup.js` 顶部的 `FEEDBACK_FORMSPREE_URL` |
+| 联系邮箱：`zimpleplus.art@gmail.com` | 隐私政策 Contact 一节（中英文各一处） |
 
 ---
 
@@ -51,7 +51,7 @@
 2. 在浏览器里打开 [`docs/privacy/google-sites.html`](privacy/google-sites.html)（粘贴专用版，中英双语，表格已改成列表）。
 3. 从 **ZimpleTime Privacy Policy** 标题开始，选中到页尾，复制；在 Sites 里点 **插入 → 文本框**，粘贴。
    标题、粗体、列表和链接都会保留。
-4. 在 Sites 里把 `CONTACT_EMAIL` 换成你的联系邮箱（中英文各一处，文字和 `mailto:` 链接都要改）。
+4. 联系邮箱已经是 `zimpleplus.art@gmail.com`，粘贴后检查一下 `mailto:` 链接还在。
 5. 右上角 **发布 (Publish)**，网址例如 `https://sites.google.com/view/zimpletime-privacy`；
    「谁可以查看」选 **公开 (Public)**。用无痕窗口打开确认不用登录也能看到。
 6. 把这个网址填到 Chrome 应用商店后台的 **Privacy policy URL**。
