@@ -343,15 +343,22 @@ function loadFbDraft() {
 }
 
 // ── Timezone utils ──────────────────────────────────────────────
+// Minutes the zone is ahead of UTC at instant `ms`.
+function tzOffsetMin(tz, ms) {
+  const p = localAt(ms, tz);
+  const floored = ms - (((ms % 60_000) + 60_000) % 60_000);
+  return (Date.UTC(p.y, p.mo-1, p.d, p.h, +p.m) - floored) / 60_000;
+}
+
+// UTC ms of 00:00 today in `tz`. Works for every offset (−12 … +14, incl.
+// Auckland in NZ summer, Tonga, Kiribati, Chatham): guess with the offset at
+// local midnight, then correct once in case a DST change sits in between.
 function midnightMs(tz) {
-  const now     = new Date();
-  const dateStr = now.toLocaleDateString('en-CA', { timeZone:tz });
-  const noon    = new Date(dateStr + 'T12:00:00Z');
-  const fh = new Intl.DateTimeFormat('en-US', { timeZone:tz, hour:'2-digit',   hour12:false });
-  const fm = new Intl.DateTimeFormat('en-US', { timeZone:tz, minute:'2-digit', hour12:false });
-  const lh = parseInt(fh.format(noon)) % 24;
-  const lm = parseInt(fm.format(noon));
-  return new Date(dateStr + 'T00:00:00Z').getTime() - (lh * 60 + lm - 720) * 60_000;
+  const p = localAt(Date.now(), tz);
+  const wall = Date.UTC(p.y, p.mo-1, p.d);
+  let ms = wall - tzOffsetMin(tz, wall) * 60_000;
+  ms = wall - tzOffsetMin(tz, ms) * 60_000;
+  return ms;
 }
 
 function localAt(utcMs, tz) {
@@ -519,6 +526,29 @@ function updateFbSubmit() {
   if (hint) hint.textContent = err;
 }
 
+// ── Add-city suggestions ──
+// Rendered on their own so typing only refreshes the list, never the input
+// itself (re-creating the input broke Chinese/Japanese IME composition).
+function suggHtml() {
+  const q    = S.q.toLowerCase().trim();
+  const sugg = q
+    ? CATALOG.filter(c => {
+        const lbl  = cityLabel(c).toLowerCase();
+        const cty  = countryLabel(c.country).toLowerCase();
+        return (c.label.toLowerCase().includes(q) || c.country.toLowerCase().includes(q) ||
+                lbl.includes(q) || cty.includes(q)) &&
+               !S.cities.find(e => e.id === c.id);
+      }).slice(0,5)
+    : [];
+  return sugg.map(c =>
+    `<button class="si" data-a="add-city"
+         data-id="${esc(c.id)}" data-label="${esc(c.label)}"
+         data-country="${esc(c.country)}" data-tz="${esc(c.tz)}">
+      <span>${esc(cityLabel(c))}</span><span class="sc">${esc(countryLabel(c.country))}</span>
+    </button>`
+  ).join('') || (q ? `<div class="se">${t('noResult')}</div>` : '');
+}
+
 // ── Render ──────────────────────────────────────────────────────
 function render() {
   const primary = S.cities.find(c => c.primary) ?? S.cities[0];
@@ -547,29 +577,10 @@ function render() {
   ).join('') + `<button class="pill add" data-a="toggle-add">${t('addCity')}</button>`;
 
   // ── Add-city panel ──
-  const q    = S.q.toLowerCase().trim();
-  const sugg = q
-    ? CATALOG.filter(c => {
-        const lbl  = cityLabel(c).toLowerCase();
-        const cty  = countryLabel(c.country).toLowerCase();
-        return (c.label.toLowerCase().includes(q) || c.country.toLowerCase().includes(q) ||
-                lbl.includes(q) || cty.includes(q)) &&
-               !S.cities.find(e => e.id === c.id);
-      }).slice(0,5)
-    : [];
-
   const addH = S.showAdd ? `
     <div class="add-panel">
       <input class="sq" type="text" placeholder="${t('searchPlaceholder')}" value="${esc(S.q)}" data-a="city-q" />
-      <div class="sr">
-        ${sugg.map(c =>
-          `<button class="si" data-a="add-city"
-               data-id="${esc(c.id)}" data-label="${esc(c.label)}"
-               data-country="${esc(c.country)}" data-tz="${esc(c.tz)}">
-            <span>${esc(cityLabel(c))}</span><span class="sc">${esc(countryLabel(c.country))}</span>
-          </button>`
-        ).join('') || (q ? `<div class="se">${t('noResult')}</div>` : '')}
-      </div>
+      <div class="sr">${suggHtml()}</div>
     </div>` : '';
 
   // ── Table view ──
@@ -868,10 +879,10 @@ document.addEventListener('click', e => {
   } else if (a==='close-set') {
     S.showSet=false; save(); render();
   } else if (a==='add-range') {
-    S.cats[el.dataset.cat].push({s:9,e:10}); render();
+    S.cats[el.dataset.cat].push({s:9,e:10}); save(); render();
   } else if (a==='del-range') {
     const {cat,i}=el.dataset;
-    S.cats[cat]=S.cats[cat].filter((_,idx)=>idx!==+i); render();
+    S.cats[cat]=S.cats[cat].filter((_,idx)=>idx!==+i); save(); render();
   } else if (a==='set-lang') {
     S.lang=el.dataset.lang; save(); render();
   } else if (a==='dl-tpl') {
@@ -898,9 +909,9 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const el=e.target, a=el.dataset.a;
   if (a==='city-q') {
-    S.q=el.value; render();
-    const inp=document.querySelector('.sq');
-    if (inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length);}
+    S.q=el.value;
+    const sr=document.querySelector('.sr');
+    if (sr) sr.innerHTML=suggHtml();
     return;
   }
   if (a==='fb-text' || a==='fb-email') {
@@ -910,6 +921,7 @@ document.addEventListener('input', e => {
   if (a==='range') {
     const {cat,i,f}=el.dataset;
     S.cats[cat][+i][f]=Math.max(0,Math.min(23,+el.value||0));
+    save();
   }
   if (a==='import-lang') {
     const file=el.files?.[0]; if(!file) return;

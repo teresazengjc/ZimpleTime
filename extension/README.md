@@ -25,7 +25,7 @@
 ## 技术说明
 
 - Manifest V3，无追踪；唯一的网络请求是用户在反馈面板点“发送反馈”时向 formspree.io 发送一次 POST（CSP 的 `connect-src` 只允许 formspree.io）
-- 时区换算：`midnightMs()` 通过正午 UTC↔本地对比推算当日偏移，再 +h×3600s 换算各城市时间
+- 时区换算：`midnightMs()` 用该时区在当地 0 点的实际 UTC 偏移（`tzOffsetMin()`，夏令时切换时再校正一次）求出基准城市当天 0 点，适用于 UTC−12 到 UTC+14 的所有时区；再 +h×3600s 换算各城市时间
 - 零外部依赖，纯原生 Intl API
 
 ## 文件结构
