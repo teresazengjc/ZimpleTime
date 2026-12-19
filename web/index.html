@@ -316,10 +316,17 @@ function getLang() {
   return S.customPacks.find(p => p.meta?.code === S.lang) ?? LANGS.en;
 }
 
-function t(key, vars = {}) {
-  let str = getLang().ui[key] ?? LANGS.en.ui[key] ?? key;
-  Object.entries(vars).forEach(([k, v]) => { str = str.replaceAll(`{${k}}`, v); });
+/** Raw (unescaped) UI string. Only use for non-HTML sinks (textContent, alert). */
+function tRaw(key, vars = {}) {
+  let str = getLang().ui?.[key] ?? LANGS.en.ui[key] ?? key;
+  Object.entries(vars).forEach(([k, v]) => { str = str.split(`{${k}}`).join(String(v)); });
   return str;
+}
+
+/** HTML-escaped UI string — safe to put in innerHTML text or attribute values.
+ *  Language packs can be imported from arbitrary JSON, so never trust them as HTML. */
+function t(key, vars = {}) {
+  return esc(tRaw(key, vars));
 }
 
 /** Localized city display name */
@@ -407,15 +414,22 @@ const S = {
 };
 
 // ── Timezone utils ──────────────────────────────────────────────
+// Minutes the zone is ahead of UTC at instant `ms`.
+function tzOffsetMin(tz, ms) {
+  const p = localAt(ms, tz);
+  const floored = ms - (((ms % 60_000) + 60_000) % 60_000);
+  return (Date.UTC(p.y, p.mo-1, p.d, p.h, +p.m) - floored) / 60_000;
+}
+
+// UTC ms of 00:00 today in `tz`. Works for every offset (−12 … +14, incl.
+// Auckland in NZ summer, Tonga, Kiribati, Chatham): guess with the offset at
+// local midnight, then correct once in case a DST change sits in between.
 function midnightMs(tz) {
-  const now     = new Date();
-  const dateStr = now.toLocaleDateString('en-CA', { timeZone:tz });
-  const noon    = new Date(dateStr + 'T12:00:00Z');
-  const fh = new Intl.DateTimeFormat('en-US', { timeZone:tz, hour:'2-digit',   hour12:false });
-  const fm = new Intl.DateTimeFormat('en-US', { timeZone:tz, minute:'2-digit', hour12:false });
-  const lh = parseInt(fh.format(noon)) % 24;
-  const lm = parseInt(fm.format(noon));
-  return new Date(dateStr + 'T00:00:00Z').getTime() - (lh * 60 + lm - 720) * 60_000;
+  const p = localAt(Date.now(), tz);
+  const wall = Date.UTC(p.y, p.mo-1, p.d);
+  let ms = wall - tzOffsetMin(tz, wall) * 60_000;
+  ms = wall - tzOffsetMin(tz, ms) * 60_000;
+  return ms;
 }
 
 function localAt(utcMs, tz) {
@@ -432,8 +446,10 @@ function localAt(utcMs, tz) {
 
 function buildRows(cities, primary) {
   const mn  = midnightMs(primary.tz);
-  const ref = {};
-  cities.forEach(c => { const x = localAt(mn, c.tz); ref[c.id] = Date.UTC(x.y, x.mo-1, x.d); });
+  // Day offsets are relative to the primary city's calendar date, so a city
+  // west of the primary shows −1d only for hours that fall on its previous day.
+  const p0  = localAt(mn, primary.tz);
+  const refDay = Date.UTC(p0.y, p0.mo-1, p0.d);
   const nowH = Math.max(0, Math.min(23, Math.floor((Date.now() - mn) / 3_600_000)));
   const rows = Array.from({ length:24 }, (_, h) => {
     const ms = mn + h * 3_600_000;
@@ -441,7 +457,7 @@ function buildRows(cities, primary) {
     cities.forEach(c => {
       const info   = localAt(ms, c.tz);
       ct[c.id]     = info;
-      dayOff[c.id] = Math.round((Date.UTC(info.y, info.mo-1, info.d) - ref[c.id]) / 86_400_000);
+      dayOff[c.id] = Math.round((Date.UTC(info.y, info.mo-1, info.d) - refDay) / 86_400_000);
     });
     return { h, ms, ct, dayOff };
   });
@@ -489,6 +505,29 @@ function goodHours(rows, cities, cats) {
   ).map(r => r.h);
 }
 
+// ── Add-city suggestions ──
+// Rendered on their own so typing only refreshes the list, never the input
+// itself (re-creating the input broke Chinese/Japanese IME composition).
+function suggHtml() {
+  const q    = S.q.toLowerCase().trim();
+  const sugg = q
+    ? CATALOG.filter(c => {
+        const lbl  = cityLabel(c).toLowerCase();
+        const cty  = countryLabel(c.country).toLowerCase();
+        return (c.label.toLowerCase().includes(q) || c.country.toLowerCase().includes(q) ||
+                lbl.includes(q) || cty.includes(q)) &&
+               !S.cities.find(e => e.id === c.id);
+      }).slice(0,5)
+    : [];
+  return sugg.map(c =>
+    `<button class="si" data-a="add-city"
+         data-id="${esc(c.id)}" data-label="${esc(c.label)}"
+         data-country="${esc(c.country)}" data-tz="${esc(c.tz)}">
+      <span>${esc(cityLabel(c))}</span><span class="sc">${esc(countryLabel(c.country))}</span>
+    </button>`
+  ).join('') || (q ? `<div class="se">${t('noResult')}</div>` : '');
+}
+
 // ── Render ──────────────────────────────────────────────────────
 function render() {
   const primary = S.cities.find(c => c.primary) ?? S.cities[0];
@@ -503,43 +542,24 @@ function render() {
   const stripH = S.cities.map(c => {
     const tm = localAt(now.getTime(), c.tz);
     return `<div class="cs-item${c.primary?' primary':''}">
-      <div class="cs-name">${cityLabel(c)}</div>
+      <div class="cs-name">${esc(cityLabel(c))}</div>
       <div class="cs-time">${tm.hhmm}</div>
-      <div class="cs-country">${countryLabel(c.country)}</div>
+      <div class="cs-country">${esc(countryLabel(c.country))}</div>
     </div>`;
   }).join('');
 
   // ── Pills ──
   const pillsH = S.cities.map(c =>
-    `<button class="pill${c.primary?' primary':''}" data-a="set-primary" data-id="${c.id}">
-      ${cityLabel(c)}${!c.primary ? `<span class="px" data-a="remove" data-id="${c.id}">×</span>` : ''}
+    `<button class="pill${c.primary?' primary':''}" data-a="set-primary" data-id="${esc(c.id)}">
+      ${esc(cityLabel(c))}${!c.primary ? `<span class="px" data-a="remove" data-id="${esc(c.id)}">×</span>` : ''}
     </button>`
   ).join('') + `<button class="pill add" data-a="toggle-add">${t('addCity')}</button>`;
 
   // ── Add-city panel ──
-  const q    = S.q.toLowerCase().trim();
-  const sugg = q
-    ? CATALOG.filter(c => {
-        const lbl  = cityLabel(c).toLowerCase();
-        const cty  = countryLabel(c.country).toLowerCase();
-        return (c.label.toLowerCase().includes(q) || c.country.toLowerCase().includes(q) ||
-                lbl.includes(q) || cty.includes(q)) &&
-               !S.cities.find(e => e.id === c.id);
-      }).slice(0,5)
-    : [];
-
   const addH = S.showAdd ? `
     <div class="add-panel">
       <input class="sq" type="text" placeholder="${t('searchPlaceholder')}" value="${esc(S.q)}" data-a="city-q" />
-      <div class="sr">
-        ${sugg.map(c =>
-          `<button class="si" data-a="add-city"
-               data-id="${c.id}" data-label="${esc(c.label)}"
-               data-country="${esc(c.country)}" data-tz="${c.tz}">
-            <span>${cityLabel(c)}</span><span class="sc">${countryLabel(c.country)}</span>
-          </button>`
-        ).join('') || (q ? `<div class="se">${t('noResult')}</div>` : '')}
-      </div>
+      <div class="sr">${suggHtml()}</div>
     </div>` : '';
 
   // ── Table view ──
@@ -549,8 +569,8 @@ function render() {
     <div class="tbl-wrap">
       <table>
         <thead><tr>
-          <th>${cityLabel(primary)}</th>
-          ${others.map(c=>`<th>${cityLabel(c)}</th>`).join('')}
+          <th>${esc(cityLabel(primary))}</th>
+          ${others.map(c=>`<th>${esc(cityLabel(c))}</th>`).join('')}
         </tr></thead>
         <tbody>
           ${rows.map(row => {
@@ -581,7 +601,7 @@ function render() {
         const ct = localAt(now.getTime(), c.tz);
         return `<div class="tl-row">
           <div class="tl-meta">
-            <span class="tl-city">${cityLabel(c)}${c.primary?`<span class="tl-base">${t('primaryBadge')}</span>`:''}</span>
+            <span class="tl-city">${esc(cityLabel(c))}${c.primary?`<span class="tl-base">${t('primaryBadge')}</span>`:''}</span>
             <span class="tl-ct">${ct.hhmm}</span>
           </div>
           <div class="tl-bar">
@@ -612,8 +632,8 @@ function render() {
     const asleep = others.filter(c => getCat(row.ct[c.id].h, cats) === 'sleep');
     meetH = `<div class="meet">
       <div class="meet-t">
-        ${cityLabel(primary)} ${String(S.selH).padStart(2,'0')}:00 →
-        ${others.map(c => `${cityLabel(c)} ${row.ct[c.id].hhmm}`).join(' · ')}
+        ${esc(cityLabel(primary))} ${String(S.selH).padStart(2,'0')}:00 →
+        ${others.map(c => `${esc(cityLabel(c))} ${row.ct[c.id].hhmm}`).join(' · ')}
       </div>
       ${asleep.length === 0
         ? `<div class="meet-ok">${t('allAwake')}</div>`
@@ -638,7 +658,7 @@ function render() {
                 } else {
                   const sleepers = others.filter(c => getCat(rows[h].ct[c.id].h, cats) === 'sleep');
                   return `<button class="gh-btn gh-sleep" data-a="sel-h" data-h="${h}"
-                    title="${sleepers.map(c=>cityLabel(c)).join(', ')} off hours">
+                    title="${esc(sleepers.map(c=>cityLabel(c)).join(', '))} off hours">
                     ${String(h).padStart(2,'0')}:00 · ${t('sleepingLabel')}</button>`;
                 }
               }).join('')
@@ -655,7 +675,7 @@ function render() {
       ).join('')}
     </div>
     <div class="dst">
-      ${S.cities.map(c=>`${cityLabel(c)}: ${offsetStr(c.tz)}${isDST(c.tz)?' '+t('dst'):''}`).join(' · ')}
+      ${S.cities.map(c=>`${esc(cityLabel(c))}: ${offsetStr(c.tz)}${isDST(c.tz)?' '+t('dst'):''}`).join(' · ')}
     </div>`;
 
   // ── Settings panel ──
@@ -694,7 +714,7 @@ function render() {
           <div class="lang-options">
             ${allLangs.map(lp =>
               `<button class="lang-btn${S.lang===lp.meta.code?' on':''}"
-                  data-a="set-lang" data-lang="${lp.meta.code}">${lp.meta.name}</button>`
+                  data-a="set-lang" data-lang="${esc(lp.meta.code)}">${esc(lp.meta.name)}</button>`
             ).join('')}
           </div>
           <div class="lang-row">
@@ -747,7 +767,7 @@ function render() {
 
 // ── Helpers ─────────────────────────────────────────────────────
 function esc(s) {
-  return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
 // ── Events ──────────────────────────────────────────────────────
@@ -784,10 +804,10 @@ document.addEventListener('click', e => {
   } else if (a==='close-set') {
     S.showSet=false; save(); render();
   } else if (a==='add-range') {
-    S.cats[el.dataset.cat].push({s:9,e:10}); render();
+    S.cats[el.dataset.cat].push({s:9,e:10}); save(); render();
   } else if (a==='del-range') {
     const {cat,i}=el.dataset;
-    S.cats[cat]=S.cats[cat].filter((_,idx)=>idx!==+i); render();
+    S.cats[cat]=S.cats[cat].filter((_,idx)=>idx!==+i); save(); render();
   } else if (a==='set-lang') {
     S.lang=el.dataset.lang; save(); render();
   } else if (a==='dl-tpl') {
@@ -798,14 +818,15 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const el=e.target, a=el.dataset.a;
   if (a==='city-q') {
-    S.q=el.value; render();
-    const inp=document.querySelector('.sq');
-    if (inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length);}
+    S.q=el.value;
+    const sr=document.querySelector('.sr');
+    if (sr) sr.innerHTML=suggHtml();
     return;
   }
   if (a==='range') {
     const {cat,i,f}=el.dataset;
     S.cats[cat][+i][f]=Math.max(0,Math.min(23,+el.value||0));
+    save();
   }
   if (a==='import-lang') {
     const file=el.files?.[0]; if(!file) return;
