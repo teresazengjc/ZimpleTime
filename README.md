@@ -12,3 +12,7 @@
 1. 打开 `chrome://extensions`
 2. 开启右上角的 **开发者模式**
 3. 点击 **加载已解压的扩展程序**，选择 `extension/` 文件夹
+
+## 反馈表单与隐私政策
+
+扩展的反馈入口使用 Google 表单（网址预填），隐私政策发布在 Google Sites。上线前的设置步骤见 [docs/feedback-and-privacy-setup.md](docs/feedback-and-privacy-setup.md)。

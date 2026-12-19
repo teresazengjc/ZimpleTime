@@ -38,12 +38,24 @@ const CAT_ROW  = { sleep:'#EDF3F9', work:'#FAF4E8', rest:'#EDF4ED', none:'transp
 const CAT_KEYS = ['sleep','work','rest'];
 
 // ── Feedback ────────────────────────────────────────────────────
-// Feedback opens the ZimpleTime Tally form in a new tab, prefilled through URL
-// parameters. The extension itself sends nothing and needs no permissions.
-const FEEDBACK_FORM_URL = 'https://tally.so/r/8NoArk';
-// Tally hidden-field names (case-sensitive) → must match the form exactly
-const TALLY_FIELDS = { feature:'feature', type:'type', description:'description',
-                       version:'version', lang:'lang' };
+// Feedback opens the ZimpleTime Google Form in a new tab, prefilled through URL
+// parameters ("Get pre-filled link" in Google Forms). The extension itself
+// sends nothing and needs no permissions.
+//
+// TO FILL IN after creating the form (see README → "Feedback form"):
+//   FEEDBACK_FORM_URL – the form's viewform link: https://docs.google.com/forms/d/e/<id>/viewform
+//   FORM_ENTRIES      – the entry.<number> of each question, from the pre-filled link
+const FEEDBACK_FORM_URL = 'https://docs.google.com/forms/d/e/REPLACE_WITH_FORM_ID/viewform';
+const FORM_ENTRIES = {
+  feature:     'entry.REPLACE_FEATURE',      // multiple choice: options = English fbSec* labels
+  type:        'entry.REPLACE_TYPE',         // multiple choice: Problem / Suggestion / Other
+  description: 'entry.REPLACE_DESCRIPTION',  // paragraph
+  version:     'entry.REPLACE_VERSION',      // short answer
+  lang:        'entry.REPLACE_LANG',         // short answer
+};
+// Keep the prefilled link a safe length for Google Forms; the full text can
+// always be copied with "Copy text".
+const FB_MAX_URL = 6000;
 const FB_SECTIONS = ['fbSecClock','fbSecCities','fbSecTable','fbSecTimeline',
                      'fbSecRecommend','fbSecSettings','fbSecLang','fbSecOther'];
 const FB_TYPES    = ['fbTypeBug','fbTypeIdea','fbTypeOther'];
@@ -112,7 +124,7 @@ const LANGS = {
       fbSubmit:         'Continue to feedback form',
       fbCopy:           'Copy text',
       fbCopied:         'Copied',
-      fbPrivacy:        'Opens our feedback form (Tally) in a new tab with your text, the extension version and language filled in. Nothing is sent until you submit it there. Your text is part of the link, so it may appear in your browser history.',
+      fbPrivacy:        'Opens our feedback form (Google Forms) in a new tab with your text, the extension version and language filled in. Nothing is sent until you submit it there. Your text is part of the link, so it may appear in your browser history.',
       fbThanks:         'Thanks! Finish and submit in the form that just opened. If it didn\'t open, copy your text and paste it into {url}.',
     }
   },
@@ -190,7 +202,7 @@ const LANGS = {
       fbSubmit:         '前往反馈表单',
       fbCopy:           '复制内容',
       fbCopied:         '已复制',
-      fbPrivacy:        '将在新标签页打开反馈表单（Tally），并预填你的描述、扩展版本和语言。在表单中点击提交之前不会发送任何内容。描述包含在链接中，可能会留在浏览器历史记录里。',
+      fbPrivacy:        '将在新标签页打开反馈表单（Google 表单），并预填你的描述、扩展版本和语言。在表单中点击提交之前不会发送任何内容。描述包含在链接中，可能会留在浏览器历史记录里。',
       fbThanks:         '谢谢！请在刚打开的表单中确认并提交。如果表单没有打开，请复制内容并粘贴到 {url}。',
     }
   }
@@ -211,10 +223,17 @@ function getLang() {
   return S.customPacks.find(p => p.meta?.code === S.lang) ?? LANGS.en;
 }
 
-function t(key, vars = {}) {
-  let str = getLang().ui[key] ?? LANGS.en.ui[key] ?? key;
-  Object.entries(vars).forEach(([k, v]) => { str = str.replaceAll(`{${k}}`, v); });
+/** Raw (unescaped) UI string. Only use for non-HTML sinks (textContent, alert). */
+function tRaw(key, vars = {}) {
+  let str = getLang().ui?.[key] ?? LANGS.en.ui[key] ?? key;
+  Object.entries(vars).forEach(([k, v]) => { str = str.split(`{${k}}`).join(String(v)); });
   return str;
+}
+
+/** HTML-escaped UI string — safe to put in innerHTML text or attribute values.
+ *  Language packs can be imported from arbitrary JSON, so never trust them as HTML. */
+function t(key, vars = {}) {
+  return esc(tRaw(key, vars));
 }
 
 /** Localized city display name */
@@ -228,10 +247,13 @@ function countryLabel(country) {
 }
 
 function fmtDate(tz) {
-  const locale = getLang().dateLocale ?? 'en-US';
-  return new Date().toLocaleDateString(locale, {
-    timeZone:tz, year:'numeric', month:'long', day:'numeric', weekday:'short'
-  });
+  const opts = { timeZone:tz, year:'numeric', month:'long', day:'numeric', weekday:'short' };
+  try {
+    return new Date().toLocaleDateString(getLang().dateLocale ?? 'en-US', opts);
+  } catch {
+    // Imported packs may carry an invalid locale tag (RangeError) — fall back.
+    return new Date().toLocaleDateString('en-US', opts);
+  }
 }
 
 function validatePack(pack) {
@@ -406,13 +428,14 @@ function saveFbDraft() {
 function fbHasWord(text) { return /[\p{L}\p{N}]/u.test(text); }
 
 function fbError() {
-  if (!S.fb.sec) return t('fbNeedSection');
-  if (!fbHasWord(S.fb.text)) return t('fbNeedText');
+  // Raw strings: used both via textContent and (escaped) in the template
+  if (!S.fb.sec) return tRaw('fbNeedSection');
+  if (!fbHasWord(S.fb.text)) return tRaw('fbNeedText');
   return '';
 }
 
 // The only data that leaves the popup: choice labels (English, to match the
-// Tally options), the description, extension version and UI language.
+// Google Form options), the description, extension version and UI language.
 function fbFields(fb = S.fb) {
   const enUi = LANGS.en.ui;
   return {
@@ -430,9 +453,21 @@ function fbBody(f = fbFields()) {
 }
 
 function fbFormUrl(f = fbFields()) {
-  const qs = new URLSearchParams();
-  Object.entries(TALLY_FIELDS).forEach(([k, name]) => { if (f[k]) qs.set(name, f[k]); });
-  return `${FEEDBACK_FORM_URL}?${qs}`;
+  const build = desc => {
+    const qs = new URLSearchParams({ usp:'pp_url' });
+    Object.entries(FORM_ENTRIES).forEach(([k, name]) => {
+      const v = k === 'description' ? desc : f[k];
+      if (v) qs.set(name, v);
+    });
+    return `${FEEDBACK_FORM_URL}?${qs}`;
+  };
+  // Very long (mostly CJK) text: shorten only the prefilled copy
+  let desc = f.description, url = build(desc);
+  while (url.length > FB_MAX_URL && desc.length > 0) {
+    desc = [...desc].slice(0, Math.floor([...desc].length * 0.9)).join('');
+    url = build(desc + '…');
+  }
+  return url;
 }
 
 function submitFeedback() {
@@ -470,16 +505,16 @@ function render() {
   const stripH = S.cities.map(c => {
     const tm = localAt(now.getTime(), c.tz);
     return `<div class="cs-item${c.primary?' primary':''}">
-      <div class="cs-name">${cityLabel(c)}</div>
+      <div class="cs-name">${esc(cityLabel(c))}</div>
       <div class="cs-time">${tm.hhmm}</div>
-      <div class="cs-country">${countryLabel(c.country)}</div>
+      <div class="cs-country">${esc(countryLabel(c.country))}</div>
     </div>`;
   }).join('');
 
   // ── Pills ──
   const pillsH = S.cities.map(c =>
-    `<button class="pill${c.primary?' primary':''}" data-a="set-primary" data-id="${c.id}">
-      ${cityLabel(c)}${!c.primary ? `<span class="px" data-a="remove" data-id="${c.id}">×</span>` : ''}
+    `<button class="pill${c.primary?' primary':''}" data-a="set-primary" data-id="${esc(c.id)}">
+      ${esc(cityLabel(c))}${!c.primary ? `<span class="px" data-a="remove" data-id="${esc(c.id)}">×</span>` : ''}
     </button>`
   ).join('') + `<button class="pill add" data-a="toggle-add">${t('addCity')}</button>`;
 
@@ -501,9 +536,9 @@ function render() {
       <div class="sr">
         ${sugg.map(c =>
           `<button class="si" data-a="add-city"
-               data-id="${c.id}" data-label="${esc(c.label)}"
-               data-country="${esc(c.country)}" data-tz="${c.tz}">
-            <span>${cityLabel(c)}</span><span class="sc">${countryLabel(c.country)}</span>
+               data-id="${esc(c.id)}" data-label="${esc(c.label)}"
+               data-country="${esc(c.country)}" data-tz="${esc(c.tz)}">
+            <span>${esc(cityLabel(c))}</span><span class="sc">${esc(countryLabel(c.country))}</span>
           </button>`
         ).join('') || (q ? `<div class="se">${t('noResult')}</div>` : '')}
       </div>
@@ -516,8 +551,8 @@ function render() {
     <div class="tbl-wrap">
       <table>
         <thead><tr>
-          <th>${cityLabel(primary)}</th>
-          ${others.map(c=>`<th>${cityLabel(c)}</th>`).join('')}
+          <th>${esc(cityLabel(primary))}</th>
+          ${others.map(c=>`<th>${esc(cityLabel(c))}</th>`).join('')}
         </tr></thead>
         <tbody>
           ${rows.map(row => {
@@ -548,7 +583,7 @@ function render() {
         const ct = localAt(now.getTime(), c.tz);
         return `<div class="tl-row">
           <div class="tl-meta">
-            <span class="tl-city">${cityLabel(c)}${c.primary?`<span class="tl-base">${t('primaryBadge')}</span>`:''}</span>
+            <span class="tl-city">${esc(cityLabel(c))}${c.primary?`<span class="tl-base">${t('primaryBadge')}</span>`:''}</span>
             <span class="tl-ct">${ct.hhmm}</span>
           </div>
           <div class="tl-bar">
@@ -579,8 +614,8 @@ function render() {
     const asleep = others.filter(c => getCat(row.ct[c.id].h, cats) === 'sleep');
     meetH = `<div class="meet">
       <div class="meet-t">
-        ${cityLabel(primary)} ${String(S.selH).padStart(2,'0')}:00 →
-        ${others.map(c => `${cityLabel(c)} ${row.ct[c.id].hhmm}`).join(' · ')}
+        ${esc(cityLabel(primary))} ${String(S.selH).padStart(2,'0')}:00 →
+        ${others.map(c => `${esc(cityLabel(c))} ${row.ct[c.id].hhmm}`).join(' · ')}
       </div>
       ${asleep.length === 0
         ? `<div class="meet-ok">${t('allAwake')}</div>`
@@ -605,7 +640,7 @@ function render() {
                 } else {
                   const sleepers = others.filter(c => getCat(rows[h].ct[c.id].h, cats) === 'sleep');
                   return `<button class="gh-btn gh-sleep" data-a="sel-h" data-h="${h}"
-                    title="${sleepers.map(c=>cityLabel(c)).join(', ')} off hours">
+                    title="${esc(sleepers.map(c=>cityLabel(c)).join(', '))} off hours">
                     ${String(h).padStart(2,'0')}:00 · ${t('sleepingLabel')}</button>`;
                 }
               }).join('')
@@ -622,7 +657,7 @@ function render() {
       ).join('')}
     </div>
     <div class="dst">
-      ${S.cities.map(c=>`${cityLabel(c)}: ${offsetStr(c.tz)}${isDST(c.tz)?' '+t('dst'):''}`).join(' · ')}
+      ${S.cities.map(c=>`${esc(cityLabel(c))}: ${offsetStr(c.tz)}${isDST(c.tz)?' '+t('dst'):''}`).join(' · ')}
     </div>`;
 
   // ── Settings panel ──
@@ -661,7 +696,7 @@ function render() {
           <div class="lang-options">
             ${allLangs.map(lp =>
               `<button class="lang-btn${S.lang===lp.meta.code?' on':''}"
-                  data-a="set-lang" data-lang="${lp.meta.code}">${lp.meta.name}</button>`
+                  data-a="set-lang" data-lang="${esc(lp.meta.code)}">${esc(lp.meta.name)}</button>`
             ).join('')}
           </div>
           <div class="lang-row">
@@ -687,7 +722,7 @@ function render() {
           <button data-a="close-fb">${t('close')}</button>
         </div>
         ${S.fb.sent ? `
-          <div class="fb-thanks">${t('fbThanks', { url: esc(FEEDBACK_FORM_URL) })}</div>
+          <div class="fb-thanks">${t('fbThanks', { url: FEEDBACK_FORM_URL })}</div>
           <button class="s-done" data-a="close-fb">${t('done')}</button>
           <button class="fb-copy" data-a="fb-copy">${t('fbCopy')}</button>
         ` : `
@@ -710,8 +745,8 @@ function render() {
           <div class="s-cat">
             <div class="s-cat-n">${t('fbDesc')}</div>
             <textarea class="fb-text" rows="3" maxlength="2000" data-a="fb-text"
-                      placeholder="${esc(t('fbPlaceholder'))}">${esc(S.fb.text)}</textarea>
-            <div class="fb-hint">${fbErr}</div>
+                      placeholder="${t('fbPlaceholder')}">${esc(S.fb.text)}</textarea>
+            <div class="fb-hint">${esc(fbErr)}</div>
           </div>
           <div class="fb-privacy">${t('fbPrivacy')}</div>
           <button class="s-done fb-send" data-a="fb-send" title="Ctrl/⌘ + Enter"${fbErr?' disabled':''}>${t('fbSubmit')}</button>
@@ -727,11 +762,11 @@ function render() {
     <div class="hdr">
       <div>
         <div class="ttl">ZimpleTime</div>
-        <div class="datelbl">${fmtDate(primary.tz)}</div>
+        <div class="datelbl">${esc(fmtDate(primary.tz))}</div>
       </div>
       <div class="hdr-btns">
-        <button class="s-btn q-btn" data-a="open-fb" title="${esc(t('feedbackBtn'))}" aria-label="${esc(t('feedbackBtn'))}">?</button>
-        <button class="s-btn" data-a="open-set" title="${esc(t('settingsBtn'))}" aria-label="${esc(t('settingsBtn'))}">⚙</button>
+        <button class="s-btn q-btn" data-a="open-fb" title="${t('feedbackBtn')}" aria-label="${t('feedbackBtn')}">?</button>
+        <button class="s-btn" data-a="open-set" title="${t('settingsBtn')}" aria-label="${t('settingsBtn')}">⚙</button>
       </div>
     </div>
     <div class="city-strip">${stripH}</div>
@@ -761,7 +796,7 @@ function render() {
 
 // ── Helpers ─────────────────────────────────────────────────────
 function esc(s) {
-  return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
 // ── Events ──────────────────────────────────────────────────────
@@ -817,7 +852,7 @@ document.addEventListener('click', e => {
     submitFeedback();
   } else if (a==='fb-copy') {
     const text = S.fb.sent ? S.fb.lastBody : fbBody();
-    navigator.clipboard?.writeText(text).then(()=>{ el.textContent=t('fbCopied'); });
+    navigator.clipboard?.writeText(text).then(()=>{ el.textContent=tRaw('fbCopied'); });
   }
 });
 
