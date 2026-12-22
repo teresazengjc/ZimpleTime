@@ -53,6 +53,9 @@ body{
 .vtog{display:flex;gap:2px;padding:5px 16px;border-top:1px solid #F0EEEC}
 .vt{padding:5px 12px;border-radius:5px;border:1px solid #E7E5E4;background:#fff;font-size:12px;font-family:inherit;cursor:pointer;color:#78716C}
 .vt.on{background:#292524;color:#fff;border-color:#292524}
+.tin{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11px;color:#78716C;cursor:text}
+.tin-i{padding:3px 6px;border:1px solid #E7E5E4;border-radius:5px;background:#fff;font-size:12px;font-family:inherit;color:#292524;outline:none}
+.tin-i:focus{border-color:#A8A29E}
 
 /* ── Table ── */
 .main{padding:0 16px}
@@ -63,8 +66,9 @@ thead th{padding:7px 8px;text-align:left;font-weight:500;color:#78716C;backgroun
 .tr:hover{filter:brightness(.97)}
 .tr td{padding:5.5px 8px;border-bottom:1px solid rgba(0,0,0,.04);white-space:nowrap}
 .tr:last-child td{border-bottom:none}
-.td-p{font-weight:500;color:#292524;padding-left:14px !important;position:relative}
-.dot{position:absolute;left:4px;top:50%;transform:translateY(-50%);width:5px;height:5px;border-radius:50%;background:#292524}
+.td-p{font-weight:500;color:#292524;padding-left:14px !important}
+/* inline, not absolute: a positioned cell paints over the row border and sits 1px off its neighbours */
+.dot{display:inline-block;vertical-align:middle;width:5px;height:5px;margin:0 5px 0 -10px;border-radius:50%;background:#292524}
 .tr.sel td{}
 .dayoff{font-size:9px;color:#A8A29E;margin-left:3px}
 
