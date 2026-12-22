@@ -89,8 +89,9 @@ thead th{padding:8px 10px;text-align:left;font-weight:500;color:#78716C;backgrou
 .tr:hover{filter:brightness(.97)}
 .tr td{padding:7px 10px;border-bottom:1px solid rgba(0,0,0,.04);white-space:nowrap;font-size:13px}
 .tr:last-child td{border-bottom:none}
-.td-p{font-weight:500;color:#1C1917;padding-left:18px !important;position:relative}
-.dot{position:absolute;left:5px;top:50%;transform:translateY(-50%);width:5px;height:5px;border-radius:50%;background:#1C1917}
+.td-p{font-weight:500;color:#1C1917;padding-left:18px !important}
+/* inline, not absolute: a positioned cell paints over the row border and sits 1px off its neighbours */
+.dot{display:inline-block;vertical-align:middle;width:5px;height:5px;margin:0 8px 0 -13px;border-radius:50%;background:#1C1917}
 .tr.sel td{}
 .dayoff{font-size:10px;color:#A8A29E;margin-left:3px}
 
