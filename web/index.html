@@ -392,7 +392,10 @@ function detectInitialCities() {
   const stored = load('cities');
   if (stored && stored.length > 0) return stored;
 
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // Chrome still reports some legacy IANA names (Asia/Calcutta for India).
+  const TZ_ALIAS = { 'Asia/Calcutta':'Asia/Kolkata' };
+  const sysTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const tz = TZ_ALIAS[sysTz] ?? sysTz;
 
   // Try exact catalog match
   const match = CATALOG.find(c => c.tz === tz);
@@ -435,10 +438,21 @@ function tzOffsetMin(tz, ms) {
 // local midnight, then correct once in case a DST change sits in between.
 function midnightMs(tz) {
   const p = localAt(Date.now(), tz);
-  const wall = Date.UTC(p.y, p.mo-1, p.d);
-  let ms = wall - tzOffsetMin(tz, wall) * 60_000;
-  ms = wall - tzOffsetMin(tz, ms) * 60_000;
-  return ms;
+  return wallToUtc(tz, p.y, p.mo, p.d, 0);
+}
+
+// UTC ms at which the clock in `tz` reads h:00 on the given local date.
+// On a DST change day an hour can be missing (spring forward) or occur twice
+// (fall back): a missing hour maps to the first instant after the gap.
+function wallToUtc(tz, y, mo, d, h) {
+  const wall = Date.UTC(y, mo-1, d, h);
+  const a = wall - tzOffsetMin(tz, wall) * 60_000;
+  const b = wall - tzOffsetMin(tz, a) * 60_000;
+  for (const ms of [b, a]) {
+    const q = localAt(ms, tz);
+    if (q.h === h && q.d === d) return ms;
+  }
+  return Math.max(a, b);
 }
 
 function localAt(utcMs, tz) {
@@ -459,8 +473,11 @@ function buildRows(cities, primary) {
   // west of the primary shows −1d only for hours that fall on its previous day.
   const p0  = localAt(mn, primary.tz);
   const refDay = Date.UTC(p0.y, p0.mo-1, p0.d);
-  const nowH = Math.max(0, Math.min(23, Math.floor((Date.now() - mn) / 3_600_000)));
-  const rows = Array.from({ length:24 }, (_, h) => cityTimes(mn + h * 3_600_000, h, cities, refDay));
+  const nowH = localAt(Date.now(), primary.tz).h;
+  // Each row is the instant the primary city's clock reads h:00 (not midnight
+  // + h hours), so labels stay right on days with a DST change.
+  const rows = Array.from({ length:24 }, (_, h) =>
+    cityTimes(h === 0 ? mn : wallToUtc(primary.tz, p0.y, p0.mo, p0.d, h), h, cities, refDay));
   return { rows, nowH, refDay };
 }
 
@@ -503,18 +520,10 @@ function offsetStr(tz) {
 
 function isDST(tz) {
   const yr  = new Date().getFullYear();
-  const off = m => {
-    const d   = new Date(Date.UTC(yr, m, 15, 12));
-    const fmt = new Intl.DateTimeFormat('en-US', { timeZone:tz, hour:'2-digit', minute:'2-digit', hour12:false });
-    const [hh, mm] = fmt.format(d).split(':').map(Number);
-    return (hh % 24) * 60 + mm - 720;
-  };
-  const jan = off(0), jul = off(6);
+  const jan = tzOffsetMin(tz, Date.UTC(yr, 0, 15, 12));
+  const jul = tzOffsetMin(tz, Date.UTC(yr, 6, 15, 12));
   if (jan === jul) return false;
-  const now = new Date(); now.setUTCHours(12,0,0,0);
-  const fmt = new Intl.DateTimeFormat('en-US', { timeZone:tz, hour:'2-digit', minute:'2-digit', hour12:false });
-  const [hh, mm] = fmt.format(now).split(':').map(Number);
-  return (hh%24)*60+mm-720 !== Math.min(jan, jul);
+  return tzOffsetMin(tz, Date.now()) !== Math.min(jan, jul);
 }
 
 function goodHours(rows, cities, cats) {
@@ -605,8 +614,7 @@ function render() {
             const primCat = getCat(row.h, cats);
             return `<tr class="tr${isSl?' sel':''}" data-a="sel-h" data-h="${row.h}">
               <td class="td-p" style="background:${isSl?SEL_BG:CAT_ROW[primCat]};${isSl?SEL_CLR:''}">
-                ${isNw ? '<span class="dot"></span>' : ''}
-                ${isSl ? selVal : hhmm(row.h, 0)}${goodSet.has(row.h) ? '<span class="star">★</span>' : ''}
+                ${isNw ? '<span class="dot"></span>' : ''}${isSl ? selVal : hhmm(row.h, 0)}${goodSet.has(row.h) ? '<span class="star">★</span>' : ''}
               </td>
               ${others.map(c => {
                 const tm  = row.ct[c.id];
@@ -901,7 +909,14 @@ document.addEventListener('input', e => {
 
 // ── Init ────────────────────────────────────────────────────────
 render();
-setInterval(()=>{ if(!S.showSet&&!S.showAdd) render(); }, 30_000);
+// Periodic refresh: keep the table where the user scrolled it.
+setInterval(()=>{
+  if (S.showSet||S.showAdd) return;
+  const top = document.querySelector('.tbl-wrap')?.scrollTop;
+  render();
+  const wrap = document.querySelector('.tbl-wrap');
+  if (wrap && top != null) wrap.scrollTop = top;
+}, 30_000);
 </script>
 </body>
 </html>
