@@ -71,6 +71,8 @@ const LANGS = {
       allAwake:         '✓ All cities are awake — good time to connect',
       isSleeping:       '· {city} ({time}) is off hours',
       clearSel:         'Clear selection',
+      exactTime:        'Time',
+      exactTimeHint:    'Enter a time in {city} to see it in every city',
       noWorkHours:      'No work hours defined',
       noOverlap:        'No overlap during work hours',
       legendSleep:      'Sleep',
@@ -156,6 +158,8 @@ const LANGS = {
       allAwake:         '✓ 所有城市均非睡眠时段，适合沟通',
       isSleeping:       '· {city}（{time}）正在睡觉',
       clearSel:         '清除选择',
+      exactTime:        '指定时间',
+      exactTimeHint:    '输入{city}的时间，换算到所有城市',
       noWorkHours:      '未设置工作时间段',
       noOverlap:        '工作时间内无可用重叠时段',
       legendSleep:      '睡觉',
@@ -322,7 +326,8 @@ const S = {
   lang:        load('lang')        ?? 'en',
   customPacks: load('customPacks') ?? [],
   view:    'table',
-  selH:    null,
+  selH:    null,   // selected hour of the primary city's day (0–23) …
+  selM:    0,      // … plus minutes, when a specific time was typed in
   showAdd: false,
   q:       '',
   showSet: false,
@@ -380,18 +385,29 @@ function buildRows(cities, primary) {
   const p0  = localAt(mn, primary.tz);
   const refDay = Date.UTC(p0.y, p0.mo-1, p0.d);
   const nowH = Math.max(0, Math.min(23, Math.floor((Date.now() - mn) / 3_600_000)));
-  const rows = Array.from({ length:24 }, (_, h) => {
-    const ms = mn + h * 3_600_000;
-    const ct = {}, dayOff = {};
-    cities.forEach(c => {
-      const info   = localAt(ms, c.tz);
-      ct[c.id]     = info;
-      dayOff[c.id] = Math.round((Date.UTC(info.y, info.mo-1, info.d) - refDay) / 86_400_000);
-    });
-    return { h, ms, ct, dayOff };
-  });
-  return { rows, nowH };
+  const rows = Array.from({ length:24 }, (_, h) => cityTimes(mn + h * 3_600_000, h, cities, refDay));
+  return { rows, nowH, refDay };
 }
+
+// Local time and day offset (vs. the primary's date `refDay`) of every city at `ms`.
+function cityTimes(ms, h, cities, refDay) {
+  const ct = {}, dayOff = {};
+  cities.forEach(c => {
+    const info   = localAt(ms, c.tz);
+    ct[c.id]     = info;
+    dayOff[c.id] = Math.round((Date.UTC(info.y, info.mo-1, info.d) - refDay) / 86_400_000);
+  });
+  return { h, ms, ct, dayOff };
+}
+
+// "HH:MM" from <input type="time"> → { h, m }, or null when empty / invalid.
+function parseTime(v) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(v || '');
+  if (!m || +m[1] > 23 || +m[2] > 59) return null;
+  return { h:+m[1], m:+m[2] };
+}
+
+function hhmm(h, m) { return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`; }
 
 function getCat(hour, cats) {
   for (const k of CAT_KEYS) {
@@ -552,7 +568,12 @@ function suggHtml() {
 // ── Render ──────────────────────────────────────────────────────
 function render() {
   const primary = S.cities.find(c => c.primary) ?? S.cities[0];
-  const { rows, nowH } = buildRows(S.cities, primary);
+  const { rows, nowH, refDay } = buildRows(S.cities, primary);
+  // The selected moment: the hour row plus any minutes typed into the time box
+  const selRow  = S.selH === null ? null
+    : S.selM ? cityTimes(rows[S.selH].ms + S.selM * 60_000, S.selH, S.cities, refDay)
+    : rows[S.selH];
+  const selVal  = S.selH === null ? '' : hhmm(S.selH, S.selM);
   const others  = S.cities.filter(c => !c.primary);
   const cats    = S.cats;
   const now     = new Date();
@@ -594,14 +615,15 @@ function render() {
           ${others.map(c=>`<th>${esc(cityLabel(c))}</th>`).join('')}
         </tr></thead>
         <tbody>
-          ${rows.map(row => {
-            const isNw    = row.h === nowH;
-            const isSl    = row.h === S.selH;
+          ${rows.map(hourRow => {
+            const isNw    = hourRow.h === nowH;
+            const isSl    = hourRow.h === S.selH;
+            const row     = isSl ? selRow : hourRow;   // selected row shows the exact time
             const primCat = getCat(row.h, cats);
             return `<tr class="tr${isSl?' sel':''}" data-a="sel-h" data-h="${row.h}">
               <td class="td-p" style="background:${isSl?SEL_BG:CAT_ROW[primCat]};${isSl?SEL_CLR:''}">
                 ${isNw ? '<span class="dot"></span>' : ''}
-                ${String(row.h).padStart(2,'0')}:00${goodSet.has(row.h) ? '<span class="star">★</span>' : ''}
+                ${isSl ? selVal : hhmm(row.h, 0)}${goodSet.has(row.h) ? '<span class="star">★</span>' : ''}
               </td>
               ${others.map(c => {
                 const tm  = row.ct[c.id];
@@ -649,12 +671,15 @@ function render() {
   // ── Meeting suggestion ──
   let meetH;
   if (S.selH !== null) {
-    const row    = rows[S.selH];
+    const row    = selRow;
     const asleep = others.filter(c => getCat(row.ct[c.id].h, cats) === 'sleep');
     meetH = `<div class="meet">
       <div class="meet-t">
-        ${esc(cityLabel(primary))} ${String(S.selH).padStart(2,'0')}:00 →
-        ${others.map(c => `${esc(cityLabel(c))} ${row.ct[c.id].hhmm}`).join(' · ')}
+        ${esc(cityLabel(primary))} ${selVal} →
+        ${others.map(c => {
+          const od = row.dayOff[c.id];
+          return `${esc(cityLabel(c))} ${row.ct[c.id].hhmm}${od?`<span class="dayoff">${od<0?t('prevDay'):t('nextDay')}</span>`:''}`;
+        }).join(' · ')}
       </div>
       ${asleep.length === 0
         ? `<div class="meet-ok">${t('allAwake')}</div>`
@@ -802,7 +827,7 @@ function render() {
     </div>` : '';
 
   // ── Assemble ──
-  document.getElementById('root').innerHTML = `
+  const html = `
     ${setH}
     ${fbH}
     <div class="hdr">
@@ -821,10 +846,26 @@ function render() {
     <div class="vtog">
       <button class="vt${S.view==='table'?' on':''}" data-a="set-view" data-v="table">${t('tableView')}</button>
       <button class="vt${S.view==='timeline'?' on':''}" data-a="set-view" data-v="timeline">${t('timelineView')}</button>
+      <label class="tin" title="${t('exactTimeHint',{city:cityLabel(primary)})}">
+        <span class="tin-l">${t('exactTime')}</span>
+        <input class="tin-i" type="time" value="${selVal}" data-a="sel-time"
+               aria-label="${t('exactTimeHint',{city:cityLabel(primary)})}">
+      </label>
     </div>
     <div class="main">${S.view==='table' ? tableH : tlH}</div>
     ${meetH}
     ${legH}`;
+  const root = document.getElementById('root');
+  const timeBox = document.activeElement;
+  if (timeBox?.dataset?.a === 'sel-time' && root.contains(timeBox) && root.querySelector('.meet')) {
+    // The user is typing a time: refresh the results only. Re-creating the
+    // <input type="time"> would drop focus and reset the hour/minute field.
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    ['.main', '.meet'].forEach(sel => root.querySelector(sel).replaceWith(tmp.querySelector(sel)));
+  } else {
+    root.innerHTML = html;
+  }
 
   // Scroll: center selected / center now
   if (S.view === 'table') {
@@ -854,7 +895,7 @@ document.addEventListener('click', e => {
 
   if (a==='set-primary') {
     S.cities.forEach(c => c.primary = c.id===el.dataset.id);
-    S.selH=null; save(); render();
+    S.selH=null; S.selM=0; save(); render();
   } else if (a==='remove') {
     e.stopPropagation();
     S.cities = S.cities.filter(c => c.id!==el.dataset.id);
@@ -869,11 +910,11 @@ document.addEventListener('click', e => {
       S.cities.push({id,label,country,tz:el.dataset.tz,primary:false});
     S.showAdd=false; S.q=''; save(); render();
   } else if (a==='sel-h') {
-    const h=+el.dataset.h; S.selH=S.selH===h?null:h; render();
+    const h=+el.dataset.h; S.selH=(S.selH===h&&!S.selM)?null:h; S.selM=0; render();
   } else if (a==='clr-h') {
-    S.selH=null; render();
+    S.selH=null; S.selM=0; render();
   } else if (a==='set-view') {
-    S.view=el.dataset.v; S.selH=null; render();
+    S.view=el.dataset.v; render();
   } else if (a==='open-set') {
     S.showSet=true; render();
   } else if (a==='close-set') {
@@ -912,6 +953,11 @@ document.addEventListener('input', e => {
     S.q=el.value;
     const sr=document.querySelector('.sr');
     if (sr) sr.innerHTML=suggHtml();
+    return;
+  }
+  if (a==='sel-time') {
+    const tm=parseTime(el.value);
+    S.selH=tm?tm.h:null; S.selM=tm?tm.m:0; render();
     return;
   }
   if (a==='fb-text' || a==='fb-email') {
