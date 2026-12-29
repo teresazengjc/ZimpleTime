@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="UTF-8" />
 <style>
@@ -114,6 +114,8 @@ thead th{padding:7px 8px;text-align:left;font-weight:500;color:#78716C;backgroun
 .s-overlay{position:fixed;inset:0;background:rgba(0,0,0,.22);z-index:100;display:flex;align-items:flex-end}
 .s-panel{background:#fff;width:100%;border-radius:10px 10px 0 0;padding:16px;max-height:400px;overflow-y:auto}
 .s-panel.fb-panel{max-height:calc(100vh - 24px)}
+/* The popup is only as tall as its content: grow it while the feedback panel is open so the Send button is not cut off */
+body:has(.fb-panel){min-height:600px}
 .s-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;font-weight:500;font-size:14px}
 .s-head button{background:none;border:none;color:#78716C;cursor:pointer;font-size:13px;font-family:inherit}
 .s-cat{margin-bottom:14px}

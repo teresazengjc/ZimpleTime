@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
-  "name": "ZimpleTime",
-  "description": "Simple global timezone comparison. Find the best time to connect across cities — no tracking, no ads.",
+  "name": "__MSG_extName__",
+  "description": "__MSG_extDescription__",
+  "default_locale": "en",
   "version": "1.0.0",
   "action": {
     "default_popup": "popup.html",
-    "default_title": "ZimpleTime",
+    "default_title": "__MSG_extName__",
     "default_icon": {
       "16":  "icon16.png",
       "48":  "icon48.png",
